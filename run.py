@@ -20,9 +20,10 @@ from fbstudio.descargar import ErrorDescarga, descargar
 from fbstudio.procesar import procesar
 from fbstudio.util import CONFIG, ESTADO, TRABAJO, ahora, escribir_json, hoy_str, leer_json
 
-VENTANA_ANTES = 30      # minutos antes de la hora en que se pide y prepara el video
-SEP_TRAS_RETRASO = 60   # si una publicación sale tarde, la siguiente va al menos 1 h después
-FIN_DIA = 23 * 60 + 30  # nada se publica después de las 23:30
+_PRED = json.loads((Path(__file__).parent / "config" / "predeterminados.json").read_text(encoding="utf-8"))
+VENTANA_ANTES = _PRED["pedir_video_min_antes"]            # se pide y prepara el video 30 min antes
+SEP_TRAS_RETRASO = _PRED["separacion_tras_retraso_min"]   # tras un retraso, la siguiente 1 h después
+FIN_DIA = (lambda h, m: h * 60 + m)(*map(int, _PRED["ultima_permitida"].split(":")))
 INTENTOS = 3            # videos distintos a probar si uno falla
 
 
@@ -183,7 +184,8 @@ def recorrer_horarios(plan, publicado):
 
 
 def tick(forzar=False, solo_preparar=False):
-    paginas = leer_json(CONFIG / "paginas.json", [])
+    paginas = [{**{k: v for k, v in _PRED.items() if not k.startswith("_")}, **pg}
+               for pg in leer_json(CONFIG / "paginas.json", [])]
     toks = tokens()
     cookies = cookies_file()
     now = ahora()
@@ -237,7 +239,7 @@ def tick(forzar=False, solo_preparar=False):
                      estado="Completado" if not pend else "En proceso")
         shutil.rmtree(r["imagen"].parent, ignore_errors=True)
     estado.archivar_dia()
-    avisos.reporte_si_toca(22, paginas, toks)
+    avisos.reporte_si_toca(_PRED["reporte_hora"], paginas, toks)
 
 
 def prueba(destino, publicar_ya=False):

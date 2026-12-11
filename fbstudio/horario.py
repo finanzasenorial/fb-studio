@@ -11,10 +11,12 @@ from datetime import datetime, timedelta
 
 from .util import ESTADO, ZONA, escribir_json, leer_json
 
-INICIO, FIN = 9 * 60, 23 * 60          # minutos del día
-SEP_MIN = 40
+_P = leer_json(ESTADO.parent / "config" / "predeterminados.json", {})
+_min = lambda s: int(s.split(":")[0]) * 60 + int(s.split(":")[1])
+INICIO, FIN = _min(_P.get("inicio", "09:00")), _min(_P.get("fin", "23:00"))   # minutos del día
+SEP_MIN = _P.get("separacion_minima_min", 40)
 PASO = 20
-DIAS_INICIALES = 3
+DIAS_INICIALES = _P.get("dias_horario_fijo", 3)
 
 
 def _franja(minuto: int) -> int:
@@ -29,7 +31,7 @@ def plan_del_dia(pagina_id: str, fecha: str, cantidad: int = 10):
     hist = leer_json(ESTADO / pagina_id / "aprendizaje.json", {"franjas": {}, "dias": 0})
     fr = hist.get("franjas", {})
     if hist.get("dias", 0) < DIAS_INICIALES or not fr:
-        minutos = [9 * 60 + 60 * i for i in range(cantidad)]
+        minutos = [INICIO + 60 * i for i in range(cantidad)]
     else:
         total = sum(v["n"] for v in fr.values()) or 1
         medias = [v["suma"] / v["n"] for v in fr.values() if v["n"]]

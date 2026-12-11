@@ -1,0 +1,18 @@
+{
+  "_nota": "Configuración predeterminada para TODAS las páginas (cada página puede sobrescribir cualquier valor en paginas.json).",
+  "meta": 10,
+  "inicio": "09:00",
+  "fin": "23:00",
+  "ultima_permitida": "23:30",
+  "dias_horario_fijo": 3,
+  "horario_fijo": "uno por hora desde las 9:00",
+  "separacion_minima_min": 40,
+  "pedir_video_min_antes": 30,
+  "separacion_tras_retraso_min": 60,
+  "avisar_retrasos": false,
+  "avisar_solo": "fallas al publicar imagen, video o historia (o al no poder preparar el video)",
+  "reporte_hora": 22,
+  "reporte_incluye": ["videos publicados", "seguidores y cambio", "vistas de reels del día", "vistas totales"],
+  "historia_seg": 60,
+  "analisis": "métricas a 24h/3d/7d; rankings por canal, hora, día y duración; canales y horarios se ajustan por desempeño"
+}
