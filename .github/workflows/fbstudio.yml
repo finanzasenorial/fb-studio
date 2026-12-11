@@ -27,7 +27,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
   issues: write
 
 jobs:
@@ -36,6 +36,13 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
+
+      - name: Notas privadas
+        uses: actions/checkout@v5
+        with:
+          repository: finanzasenorial/fb-studio-notas
+          ssh-key: ${{ secrets.NOTAS_KEY }}
+          path: estado
 
       - uses: actions/setup-python@v6
         with:
@@ -62,9 +69,17 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           FBS_TRABAJO: ${{ runner.temp }}/trabajo
         run: |
-          if [ "${{ inputs.publicar_prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba" --publicar --pagina "${{ inputs.pagina }}"
-          elif [ "${{ inputs.prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba" --pagina "${{ inputs.pagina }}"
-          elif [ "${{ inputs.forzar }}" = "true" ]; then python run.py --forzar; else python run.py; fi
+          # El registro completo va a las notas privadas; aquí (público) solo el resultado.
+          mkdir -p estado/registros
+          REG="estado/registros/$(TZ=America/Mexico_City date +%F).log"
+          echo "===== $(TZ=America/Mexico_City date '+%F %H:%M') =====" >> "$REG"
+          set +e
+          if [ "${{ inputs.publicar_prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba" --publicar --pagina "${{ inputs.pagina }}" >> "$REG" 2>&1
+          elif [ "${{ inputs.prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba" --pagina "${{ inputs.pagina }}" >> "$REG" 2>&1
+          elif [ "${{ inputs.forzar }}" = "true" ]; then python run.py --forzar >> "$REG" 2>&1; else python run.py >> "$REG" 2>&1; fi
+          rc=$?
+          if [ $rc -eq 0 ]; then echo "Corrida correcta."; else echo "Corrida con error (código $rc). Detalle en las notas privadas."; fi
+          exit $rc
 
       - name: Resultado de la prueba
         if: always() && (inputs.prueba || inputs.publicar_prueba)
@@ -75,10 +90,11 @@ jobs:
           retention-days: 3
 
       - name: Guardar estado
-        if: always() && !inputs.prueba
+        if: always()
+        working-directory: estado
         run: |
           git config user.name "FB Studio"
           git config user.email "fbstudio@users.noreply.github.com"
-          git add estado
-          git diff --cached --quiet || git commit -q -m "estado $(date -u +%Y-%m-%dT%H:%M)"
-          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
+          if [ "${{ inputs.prueba }}" = "true" ]; then git add registros; else git add -A; fi
+          git diff --cached --quiet || git commit -q -m "notas $(date -u +%Y-%m-%dT%H:%M)"
+          for i in 1 2 3; do git pull -q --rebase --autostash && git push -q && break; sleep 5; done
