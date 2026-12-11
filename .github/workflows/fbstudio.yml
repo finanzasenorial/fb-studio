@@ -9,6 +9,10 @@ on:
         description: "Preparar y publicar ya, sin esperar la hora"
         type: boolean
         default: false
+      prueba:
+        description: "Prueba: bajar y editar 1 video sin publicar"
+        type: boolean
+        default: false
 
 concurrency:
   group: fbstudio
@@ -43,10 +47,19 @@ jobs:
           FB_TOKENS: ${{ secrets.FB_TOKENS }}
           FBS_TRABAJO: ${{ runner.temp }}/trabajo
         run: |
-          if [ "${{ inputs.forzar }}" = "true" ]; then python run.py --forzar; else python run.py; fi
+          if [ "${{ inputs.prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba"
+          elif [ "${{ inputs.forzar }}" = "true" ]; then python run.py --forzar; else python run.py; fi
+
+      - name: Resultado de la prueba
+        if: inputs.prueba
+        uses: actions/upload-artifact@v6
+        with:
+          name: prueba
+          path: ${{ runner.temp }}/prueba
+          retention-days: 3
 
       - name: Guardar estado
-        if: always()
+        if: always() && !inputs.prueba
         run: |
           git config user.name "FB Studio"
           git config user.email "fbstudio@users.noreply.github.com"

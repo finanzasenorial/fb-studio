@@ -202,9 +202,29 @@ def tick(forzar=False, solo_preparar=False):
     estado.archivar_dia()
 
 
+def prueba(destino):
+    """Baja y edita un video de la primera página, sin publicar ni contar para el día."""
+    pg = leer_json(CONFIG / "paginas.json", [])[0]
+    cookies = cookies_file()
+    v = elegir.siguiente(pg, cookies, set())
+    log(f"[prueba] video {v['id']} ({v['canal']})")
+    d = descargar(v["id"], cookies)
+    r = procesar(d, pg, log=lambda *a: log("[prueba]", *a))
+    out = Path(destino)
+    out.mkdir(parents=True, exist_ok=True)
+    for k in ("imagen", "reel", "historia"):
+        shutil.copy2(r[k], out / Path(r[k]).name)
+    escribir_json(out / "informe.json", {"video": v, **r["informe"]})
+    log("[prueba] listo:", json.dumps(r["informe"], ensure_ascii=False, default=str)[:800])
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--forzar", action="store_true", help="no esperar la hora: preparar y publicar ya")
     ap.add_argument("--solo-preparar", action="store_true", help="no publicar (pruebas)")
+    ap.add_argument("--prueba", help="bajar y editar 1 video y dejarlo en esta carpeta (no publica)")
     a = ap.parse_args()
-    tick(forzar=a.forzar, solo_preparar=a.solo_preparar)
+    if a.prueba:
+        prueba(a.prueba)
+    else:
+        tick(forzar=a.forzar, solo_preparar=a.solo_preparar)
