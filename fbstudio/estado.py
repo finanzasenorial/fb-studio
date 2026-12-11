@@ -1,4 +1,4 @@
-"""Estado del día para la app (estado/hoy.json), actividad y alertas (para Muse)."""
+"""Estado del día para la app (estado/hoy.json), actividad y alertas (avisos por WhatsApp)."""
 from .util import ESTADO, ahora, escribir_json, hoy_str, leer_json
 
 HOY = ESTADO / "hoy.json"
@@ -52,6 +52,8 @@ def alerta(pid, mensaje):
     p["fallas"] = p.get("fallas", 0) + 1
     escribir_json(HOY, d)
     actividad(pid, "error", mensaje[:120])
+    from . import avisos
+    avisos.falla(pid, mensaje)
 
 
 def archivar_dia():

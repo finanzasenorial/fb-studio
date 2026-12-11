@@ -15,7 +15,7 @@ import traceback
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from fbstudio import elegir, estado, horario, publicar
+from fbstudio import avisos, elegir, estado, horario, publicar
 from fbstudio.descargar import ErrorDescarga, descargar
 from fbstudio.procesar import procesar
 from fbstudio.util import CONFIG, ESTADO, TRABAJO, ahora, escribir_json, hoy_str, leer_json
@@ -227,6 +227,7 @@ def tick(forzar=False, solo_preparar=False):
                      estado="Completado" if not pend else "En proceso")
         shutil.rmtree(r["imagen"].parent, ignore_errors=True)
     estado.archivar_dia()
+    avisos.reporte_si_toca(22)
 
 
 def prueba(destino, publicar_ya=False):
@@ -253,6 +254,10 @@ def prueba(destino, publicar_ya=False):
         ok = publicar_todo(pg, tok, r, {"hora": ahora().isoformat()})
         pubs = leer_json(ESTADO / pg["id"] / "publicaciones.json", [])
         log("[prueba] publicación:", json.dumps(pubs[-1] if pubs else {}, ensure_ascii=False))
+        p = pubs[-1] if pubs else {}
+        avisos.enviar("Publicación de prueba", f"{'Salió bien' if ok else 'Con fallas'}: «{p.get('titulo', '')}». "
+                      f"Imagen {'✓' if p.get('post') else '✗'}, reel {'✓' if p.get('reel') else '✗'}, "
+                      f"historia {'✓' if p.get('historia') else '✗'}.")
         if not ok:
             raise SystemExit(1)
 
@@ -264,7 +269,15 @@ if __name__ == "__main__":
     ap.add_argument("--prueba", help="bajar y editar 1 video y dejarlo en esta carpeta (no publica)")
     ap.add_argument("--publicar", action="store_true", help="con --prueba: publicarlo ya en la página")
     a = ap.parse_args()
-    if a.prueba:
-        prueba(a.prueba, publicar_ya=a.publicar)
-    else:
-        tick(forzar=a.forzar, solo_preparar=a.solo_preparar)
+    try:
+        if a.prueba:
+            prueba(a.prueba, publicar_ya=a.publicar)
+        else:
+            tick(forzar=a.forzar, solo_preparar=a.solo_preparar)
+    except SystemExit as e:
+        if e.code not in (None, 0, 1):
+            avisos.enviar("Falla en la nube", str(e.code))
+        raise
+    except Exception as e:
+        avisos.enviar("Falla en la nube", f"{type(e).__name__}: {e}")
+        raise
