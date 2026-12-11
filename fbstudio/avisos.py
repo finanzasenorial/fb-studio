@@ -11,7 +11,7 @@ import re
 
 import requests
 
-from .util import ESTADO, ahora, escribir_json, hoy_str, leer_json
+from .util import ESTADO, ahora, enmascarar, escribir_json, hoy_str, leer_json
 
 VER = os.environ.get("GRAPH_VER", "v24.0")
 PLANTILLA = "fbstudio_aviso"
@@ -24,7 +24,7 @@ def _conf():
     except Exception:
         return None
     if os.environ.get("GITHUB_ACTIONS") and c.get("token"):
-        print(f"::add-mask::{c['token']}", flush=True)
+        enmascarar(c['token'])
     return c if c.get("token") and c.get("phone_id") and c.get("destino") else None
 
 

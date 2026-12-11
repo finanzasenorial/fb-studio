@@ -97,3 +97,12 @@ def tiene_audio(video) -> bool:
     out = correr([ffprobe(), "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
                   "-of", "csv=p=0", str(video)], check=False)
     return bool(out.strip())
+
+
+def enmascarar(secreto):
+    """Pide a GitHub que oculte este valor en su consola, sin que llegue al registro guardado."""
+    import os as _os
+    try:
+        _os.write(3, f"::add-mask::{secreto}\n".encode())   # fd 3 = consola de GitHub (ver workflow)
+    except OSError:
+        pass

@@ -86,6 +86,7 @@ jobs:
           fi
           [ -z "$YT_COOKIES" ] && YT_COOKIES="$YT_COOKIES_RESPALDO" && echo "cookies: del secreto" >> "$REG"
           export YT_COOKIES
+          exec 3>&1   # fd 3: consola de GitHub, solo para ocultar claves (::add-mask::)
           set +e
           if [ "${{ inputs.publicar_prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba" --publicar --pagina "${{ inputs.pagina }}" >> "$REG" 2>&1
           elif [ "${{ inputs.prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba" --pagina "${{ inputs.pagina }}" >> "$REG" 2>&1

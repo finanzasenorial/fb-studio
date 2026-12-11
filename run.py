@@ -20,7 +20,7 @@ from pathlib import Path
 from fbstudio import analitica, avisos, elegir, estado, horario, publicar
 from fbstudio.descargar import ErrorDescarga, descargar
 from fbstudio.procesar import procesar
-from fbstudio.util import CONFIG, ESTADO, TRABAJO, ahora, escribir_json, hoy_str, leer_json
+from fbstudio.util import CONFIG, ESTADO, TRABAJO, ahora, enmascarar, escribir_json, hoy_str, leer_json
 
 _PRED = json.loads((Path(__file__).parent / "config" / "predeterminados.json").read_text(encoding="utf-8"))
 VENTANA_ANTES = _PRED["pedir_video_min_antes"]            # se pide y prepara el video 30 min antes
@@ -87,7 +87,7 @@ def tokens():
         toks = json.loads(crudo)
         for v in toks.values():
             if os.environ.get("GITHUB_ACTIONS") and v.get("token"):
-                print(f"::add-mask::{v['token']}", flush=True)
+                enmascarar(v['token'])
         log(f"claves de Facebook: {', '.join(toks)}")
         return toks
     except Exception as e:
