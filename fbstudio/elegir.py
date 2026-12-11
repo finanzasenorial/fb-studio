@@ -121,8 +121,15 @@ def siguiente(pagina: dict, cookies=None, excluir=()):
     ya = usados(pagina["id"])
     n = len(canales)
     i0 = est.get("siguiente_canal", 0) % n
-    for k in range(n):
-        i = (i0 + k) % n
+    orden = [(i0 + k) % n for k in range(n)]
+    from .analitica import pesos_canal
+    pw = pesos_canal(pagina["id"])
+    if pw:   # con datos: primero los canales que mejor funcionan (los nuevos cuentan como prometedores)
+        pesos, media = pw
+        import random
+        orden.sort(key=lambda i: pesos.get(canales[i]["nombre"], media * 1.5) * random.uniform(0.85, 1.15),
+                   reverse=True)
+    for i in orden:
         c = canales[i]
         for v in c.get("videos", []):
             if v["id"] in ya or v["id"] in excluir:

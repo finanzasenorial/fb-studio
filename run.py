@@ -15,7 +15,7 @@ import traceback
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from fbstudio import avisos, elegir, estado, horario, publicar
+from fbstudio import analitica, avisos, elegir, estado, horario, publicar
 from fbstudio.descargar import ErrorDescarga, descargar
 from fbstudio.procesar import procesar
 from fbstudio.util import CONFIG, ESTADO, TRABAJO, ahora, escribir_json, hoy_str, leer_json
@@ -77,21 +77,14 @@ def tareas_del_dia(pg, tok, cookies):
     if leer_json(marca, {}).get("fecha") == hoy_str():
         return
     log(f"[{pid}] tareas del día")
-    # medir lo publicado ayer (o antes) para aprender horarios
-    pubs_p = ESTADO / pid / "publicaciones.json"
-    pubs = leer_json(pubs_p, [])
-    limite = ahora() - timedelta(hours=24)
-    for p in pubs:
-        if p.get("medido") or datetime.fromisoformat(p["hora"]) > limite or not tok:
-            continue
-        pts = publicar.metricas(p["post"], tok["token"]) if p.get("post") else None
-        vistas = publicar.vistas_video(p["reel"], tok["token"]) if p.get("reel") else None
-        if pts is not None or vistas is not None:
-            total = (pts or 0) + (vistas or 0) / 100.0
-            horario.registrar_resultado(pid, p["hora"], total)
-            p["medido"] = True
-            p["puntos"] = total
-    escribir_json(pubs_p, pubs)
+    # medir lo publicado (24 h / 3 d / 7 d), foto de la audiencia y análisis de lo que mejor funciona
+    try:
+        for p in analitica.medir(pid, tok):
+            horario.registrar_resultado(pid, p["hora"], p["metricas"]["h24"]["puntos"] / 100.0)
+        analitica.audiencia(pid, tok)
+        analitica.resumen(pid, pg.get("nombre", pid))
+    except Exception as e:
+        log(f"[{pid}] ! análisis: {e}")
     horario.contar_dia(pid)
     try:
         elegir.catalogo(pg, cookies, forzar=True)
@@ -134,7 +127,9 @@ def preparar(pg, cookies):
 def publicar_todo(pg, tok, r, slot):
     pid = pg["id"]
     titulo = r["informe"]["titulo"]
-    res = {"hora": slot["hora"], "video": r["video"]["id"], "titulo": titulo}
+    res = {"hora": slot["hora"], "video": r["video"]["id"], "titulo": titulo, "canal": r["video"].get("canal"),
+           "titulo_yt": r["video"].get("titulo"), "dur_original": r["video"].get("dur"),
+           "dur_final": r["informe"].get("dur_final"), "publicado_en": ahora().isoformat(timespec="seconds")}
     meta = pg.get("meta", 10)
     if not tok:
         raise RuntimeError("Falta la clave de Facebook de esta página")
