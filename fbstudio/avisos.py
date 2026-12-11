@@ -132,7 +132,7 @@ def reporte_si_toca(hora=22, paginas=None, toks=None):
     if ahora().hour < hora:
         return
     env = leer_json(ENVIADOS, {})
-    if env.get("reporte") == hoy_str() or not _conf():
+    if env.get("reporte") == hoy_str():
         return
     from . import publicar
     paginas = paginas if paginas is not None else leer_json(ESTADO.parent / "config" / "paginas.json", [])
@@ -165,11 +165,18 @@ def reporte_si_toca(hora=22, paginas=None, toks=None):
         if seg is not None:
             seg_prev[pid] = seg
         fallas = sum(len(p.get("errores") or []) for p in hoy)
-        partes.append(f"{pg.get('nombre', pid)}: {len(reels_hoy)} de {pg.get('meta', 10)} videos publicados; "
-                      f"seguidores {_n(seg)}{cambio}; vistas de los reels de hoy {_n(vistas_hoy)}; "
-                      f"vistas totales {_n(vistas_tot)}" + (f"; {fallas} fallas" if fallas else ""))
-    texto = " | ".join(partes) if partes else "Hoy no hubo páginas activas."
-    if enviar(f"Reporte del {ahora().strftime('%d/%m')}", texto):
+        completos = sum(1 for p in hoy if p.get("post") and p.get("reel") and p.get("historia"))
+        partes.append((pg.get("nombre", pid),
+                       f"📊 Videos publicados: {len(reels_hoy)} de {pg.get('meta', 10)}"
+                       f" ({completos} completos con imagen, reel e historia)\n"
+                       f"👥 Seguidores: {_n(seg)}{cambio}\n"
+                       f"▶️ Vistas de los reels de hoy: {_n(vistas_hoy)}\n"
+                       f"📈 Vistas totales: {_n(vistas_tot)}"
+                       + (f"\n⚠️ Fallas: {fallas}" if fallas else "\n✅ Sin fallas")))
+    if not partes:
+        partes = [("FB Studio", "Hoy no hubo páginas activas.")]
+    enviados = [enviar(f"Reporte del {ahora().strftime('%d/%m')} · {nom}", txt) for nom, txt in partes]
+    if any(enviados):
         env["reporte"] = hoy_str()
         env["seguidores"] = seg_prev
         escribir_json(ENVIADOS, env)

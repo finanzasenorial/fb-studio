@@ -232,6 +232,11 @@ def publicar_todo(pg, tok, r, slot):
         elegir.avanzar_turno(pg, r["video"].get("canal"))
     for e in errores:
         estado.alerta(pid, f"Falló la publicación ({e})")
+    marca = lambda k: "✅" if res.get(k) else "❌"
+    hechos = sum(1 for p in pubs if p.get("hora", "").startswith(hoy_str()) and p.get("reel"))
+    avisos.enviar(f"{pg.get('nombre', pid)} · {datetime.fromisoformat(slot['hora']).strftime('%H:%M')}",
+                  f"«{titulo}»\n\n{marca('post')} Imagen\n{marca('reel')} Reel\n{marca('historia')} Historia\n\n"
+                  f"Video {hechos} de {meta} de hoy" + ("" if not errores else "\n\n⚠️ " + "; ".join(errores)[:300]))
     return not errores
 
 
