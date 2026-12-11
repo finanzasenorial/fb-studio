@@ -120,6 +120,15 @@ def marcar_usado(pagina_id: str, vid: str, estado: str, extra=None):
     escribir_json(p, d)
 
 
+def avanzar_turno(pagina: dict, canal: str):
+    """Pasa el turno al canal que sigue del que se acaba de publicar. Si un canal falla, conserva su turno."""
+    canales = leer_json(ESTADO / pagina["id"] / "catalogo.json", {}).get("canales") or []
+    nombres = [c["nombre"] for c in canales]
+    if canal in nombres:
+        escribir_json(ESTADO / pagina["id"] / "rotacion.json",
+                      {"siguiente_canal": (nombres.index(canal) + 1) % len(nombres)})
+
+
 def siguiente(pagina: dict, cookies=None, excluir=()):
     """Devuelve {'id','canal','dur'} o None si no queda ninguno válido."""
     cat = catalogo(pagina, cookies)
@@ -146,6 +155,6 @@ def siguiente(pagina: dict, cookies=None, excluir=()):
                 continue
             if v.get("dur") is not None and v["dur"] > MAX_SEG:
                 continue
-            escribir_json(est_p, {"siguiente_canal": (i + 1) % n})
+            # el turno NO avanza aquí: solo cuando el video se publica (avanzar_turno)
             return {"id": v["id"], "canal": c["nombre"], "dur": v.get("dur"), "titulo": v.get("titulo", "")}
     return None

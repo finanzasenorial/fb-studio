@@ -168,6 +168,8 @@ def publicar_todo(pg, tok, r, slot):
     pubs.append(res)
     escribir_json(pubs_p, pubs)
     elegir.marcar_usado(pid, r["video"]["id"], "publicado" if not errores else "parcial")
+    if res.get("post") or res.get("reel"):
+        elegir.avanzar_turno(pg, r["video"].get("canal"))
     for e in errores:
         estado.alerta(pid, f"Falló la publicación ({e})")
     return not errores
