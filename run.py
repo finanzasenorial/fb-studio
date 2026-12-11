@@ -242,9 +242,11 @@ def tick(forzar=False, solo_preparar=False):
     avisos.reporte_si_toca(_PRED["reporte_hora"], paginas, toks)
 
 
-def prueba(destino, publicar_ya=False):
-    """Baja y edita un video de la primera página. Con publicar_ya, además lo publica ahora mismo."""
-    pg = leer_json(CONFIG / "paginas.json", [])[0]
+def prueba(destino, publicar_ya=False, pagina=""):
+    """Baja y edita un video de una página (la primera si no se indica). Con publicar_ya, además lo publica ya."""
+    pgs = leer_json(CONFIG / "paginas.json", [])
+    pg = next((x for x in pgs if x["id"] == pagina), pgs[0])
+    pg = {**{k: v for k, v in _PRED.items() if not k.startswith("_")}, **pg}
     tok = None
     if publicar_ya:
         tok = tokens().get(pg["id"])
@@ -280,10 +282,11 @@ if __name__ == "__main__":
     ap.add_argument("--solo-preparar", action="store_true", help="no publicar (pruebas)")
     ap.add_argument("--prueba", help="bajar y editar 1 video y dejarlo en esta carpeta (no publica)")
     ap.add_argument("--publicar", action="store_true", help="con --prueba: publicarlo ya en la página")
+    ap.add_argument("--pagina", default="", help="con --prueba: id de la página (ej. pagina2)")
     a = ap.parse_args()
     try:
         if a.prueba:
-            prueba(a.prueba, publicar_ya=a.publicar)
+            prueba(a.prueba, publicar_ya=a.publicar, pagina=a.pagina)
         else:
             tick(forzar=a.forzar, solo_preparar=a.solo_preparar)
     except SystemExit as e:

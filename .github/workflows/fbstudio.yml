@@ -17,6 +17,10 @@ on:
         description: "Publicar ya 1 video de prueba en la página"
         type: boolean
         default: false
+      pagina:
+        description: "Página para la prueba (ej. pagina2); vacío = la primera"
+        type: string
+        default: ""
 
 concurrency:
   group: fbstudio
@@ -56,8 +60,8 @@ jobs:
           WA_AVISOS: ${{ secrets.WA_AVISOS }}
           FBS_TRABAJO: ${{ runner.temp }}/trabajo
         run: |
-          if [ "${{ inputs.publicar_prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba" --publicar
-          elif [ "${{ inputs.prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba"
+          if [ "${{ inputs.publicar_prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba" --publicar --pagina "${{ inputs.pagina }}"
+          elif [ "${{ inputs.prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba" --pagina "${{ inputs.pagina }}"
           elif [ "${{ inputs.forzar }}" = "true" ]; then python run.py --forzar; else python run.py; fi
 
       - name: Resultado de la prueba
