@@ -33,9 +33,19 @@ def cookies_file():
     txt = os.environ.get("YT_COOKIES", "")
     if not txt.strip():
         return None
+    # normalizar: sin BOM, saltos de línea Unix, solo líneas de cookie válidas y cabecera Netscape
+    lineas = []
+    for l in txt.lstrip("﻿").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        l = l.strip("﻿").rstrip()
+        if l.startswith("#HttpOnly_") or (l and not l.startswith("#") and l.count("\t") >= 6):
+            lineas.append(l)
+    if not lineas:
+        log("! YT_COOKIES no tiene cookies válidas")
+        return None
     p = TRABAJO / "cookies.txt"
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(txt, encoding="utf-8")
+    p.write_text("# Netscape HTTP Cookie File\n" + "\n".join(lineas) + "\n", encoding="utf-8", newline="\n")
+    log(f"cookies: {len(lineas)} líneas")
     return p
 
 
