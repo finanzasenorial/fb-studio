@@ -1,0 +1,55 @@
+name: FB Studio
+
+on:
+  schedule:
+    - cron: "5,35 * * * *"     # cada 30 minutos (hora UTC)
+  workflow_dispatch:
+    inputs:
+      forzar:
+        description: "Preparar y publicar ya, sin esperar la hora"
+        type: boolean
+        default: false
+
+concurrency:
+  group: fbstudio
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Herramientas
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-spa tesseract-ocr-eng > /dev/null
+          curl -sL https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz | tar -xJ -C /opt
+          echo "/opt/ffmpeg-master-latest-linux64-gpl/bin" >> "$GITHUB_PATH"
+          pip install -q -r requirements.txt
+
+      - name: Trabajo del turno
+        env:
+          YT_COOKIES: ${{ secrets.YT_COOKIES }}
+          FB_TOKENS: ${{ secrets.FB_TOKENS }}
+          FBS_TRABAJO: ${{ runner.temp }}/trabajo
+        run: |
+          if [ "${{ inputs.forzar }}" = "true" ]; then python run.py --forzar; else python run.py; fi
+
+      - name: Guardar estado
+        if: always()
+        run: |
+          git config user.name "FB Studio"
+          git config user.email "fbstudio@users.noreply.github.com"
+          git add estado
+          git diff --cached --quiet || git commit -q -m "estado $(date -u +%Y-%m-%dT%H:%M)"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done

@@ -1,0 +1,210 @@
+"""FB Studio en la nube: lo ejecuta GitHub cada 30 minutos.
+
+En cada corrida, por cada página activa:
+1. Arma (una vez al día) el plan de horarios y el catálogo de videos; mide lo publicado ayer.
+2. Si hay una publicación programada en los próximos 50 minutos: elige el video, lo descarga,
+   lo edita (intro, CTA, plantilla), espera a la hora y publica imagen + reel + historia.
+"""
+import argparse
+import json
+import os
+import shutil
+import sys
+import time
+import traceback
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from fbstudio import elegir, estado, horario, publicar
+from fbstudio.descargar import ErrorDescarga, descargar
+from fbstudio.procesar import procesar
+from fbstudio.util import CONFIG, ESTADO, TRABAJO, ahora, escribir_json, hoy_str, leer_json
+
+VENTANA_ANTES = 50      # minutos antes de la hora en que se empieza a preparar
+TOLERANCIA = 30         # minutos de retraso aceptables para publicar
+INTENTOS = 3            # videos distintos a probar si uno falla
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+def cookies_file():
+    txt = os.environ.get("YT_COOKIES", "")
+    if not txt.strip():
+        return None
+    p = TRABAJO / "cookies.txt"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(txt, encoding="utf-8")
+    return p
+
+
+def tokens():
+    try:
+        return json.loads(os.environ.get("FB_TOKENS", "{}"))
+    except Exception:
+        return {}
+
+
+def tareas_del_dia(pg, tok, cookies):
+    pid = pg["id"]
+    marca = ESTADO / pid / "dia.json"
+    if leer_json(marca, {}).get("fecha") == hoy_str():
+        return
+    log(f"[{pid}] tareas del día")
+    # medir lo publicado ayer (o antes) para aprender horarios
+    pubs_p = ESTADO / pid / "publicaciones.json"
+    pubs = leer_json(pubs_p, [])
+    limite = ahora() - timedelta(hours=24)
+    for p in pubs:
+        if p.get("medido") or datetime.fromisoformat(p["hora"]) > limite or not tok:
+            continue
+        pts = publicar.metricas(p["post"], tok["token"]) if p.get("post") else None
+        vistas = publicar.vistas_video(p["reel"], tok["token"]) if p.get("reel") else None
+        if pts is not None or vistas is not None:
+            total = (pts or 0) + (vistas or 0) / 100.0
+            horario.registrar_resultado(pid, p["hora"], total)
+            p["medido"] = True
+            p["puntos"] = total
+    escribir_json(pubs_p, pubs)
+    horario.contar_dia(pid)
+    try:
+        elegir.catalogo(pg, cookies, forzar=True)
+    except Exception as e:
+        estado.alerta(pid, f"No se pudo leer la hoja o los canales: {e}")
+    escribir_json(marca, {"fecha": hoy_str()})
+
+
+def preparar(pg, cookies):
+    pid = pg["id"]
+    excluir = set()
+    ultimo = ""
+    for intento in range(INTENTOS):
+        v = elegir.siguiente(pg, cookies, excluir)
+        if not v:
+            raise RuntimeError("No quedan videos válidos en los canales de la hoja")
+        excluir.add(v["id"])
+        log(f"[{pid}] video {v['id']} ({v['canal']})")
+        estado.actividad(pid, "descarga", "Descarga iniciada", pg.get("meta", 10))
+        try:
+            d = descargar(v["id"], cookies)
+        except ErrorDescarga as e:
+            ultimo = str(e)
+            log(f"[{pid}] falló la descarga: {e}")
+            bloqueo = "confirm you" in ultimo.lower() or "sign in" in ultimo.lower()
+            elegir.marcar_usado(pid, v["id"], "fallo", {"error": ultimo[:200]})
+            if bloqueo:
+                raise RuntimeError("YouTube bloqueó la descarga (pide iniciar sesión): hay que renovar las cookies")
+            continue
+        estado.sumar(pid, "videos", meta=pg.get("meta", 10))
+        estado.actividad(pid, "video", "Video descargado", pg.get("meta", 10))
+        r = procesar(d, pg, log=lambda *a: log(f"[{pid}]", *a))
+        estado.sumar(pid, "imagenes", meta=pg.get("meta", 10))
+        estado.actividad(pid, "imagen", "Imagen generada", pg.get("meta", 10))
+        r["video"] = v
+        return r
+    raise RuntimeError(f"Fallaron {INTENTOS} videos seguidos. Último error: {ultimo}")
+
+
+def publicar_todo(pg, tok, r, slot):
+    pid = pg["id"]
+    titulo = r["informe"]["titulo"]
+    res = {"hora": slot["hora"], "video": r["video"]["id"], "titulo": titulo}
+    meta = pg.get("meta", 10)
+    if not tok:
+        raise RuntimeError("Falta la clave de Facebook de esta página")
+    errores = []
+    try:
+        res["post"] = publicar.foto(tok["page_id"], tok["token"], r["imagen"], titulo)
+        estado.sumar(pid, "posts", meta=meta); estado.actividad(pid, "post", "Imagen publicada", meta)
+    except Exception as e:
+        errores.append(f"imagen: {e}")
+    try:
+        res["reel"] = publicar.reel(tok["page_id"], tok["token"], r["reel"], titulo, r["informe"]["dur_final"])
+        estado.sumar(pid, "reels", meta=meta); estado.actividad(pid, "reel", "Reel publicado", meta)
+    except Exception as e:
+        errores.append(f"reel: {e}")
+    try:
+        res["historia"] = publicar.historia(tok["page_id"], tok["token"], r["historia"])
+        estado.sumar(pid, "historias", meta=meta); estado.actividad(pid, "historia", "Historia publicada", meta)
+    except Exception as e:
+        errores.append(f"historia: {e}")
+    res["errores"] = errores
+    pubs_p = ESTADO / pid / "publicaciones.json"
+    pubs = leer_json(pubs_p, [])
+    pubs.append(res)
+    escribir_json(pubs_p, pubs)
+    elegir.marcar_usado(pid, r["video"]["id"], "publicado" if not errores else "parcial")
+    for e in errores:
+        estado.alerta(pid, f"Falló la publicación ({e})")
+    return not errores
+
+
+def tick(forzar=False, solo_preparar=False):
+    paginas = leer_json(CONFIG / "paginas.json", [])
+    toks = tokens()
+    cookies = cookies_file()
+    now = ahora()
+    for pg in paginas:
+        if not pg.get("activo", True):
+            continue
+        pid, meta = pg["id"], pg.get("meta", 10)
+        tok = toks.get(pid)
+        try:
+            tareas_del_dia(pg, tok, cookies)
+        except Exception as e:
+            estado.alerta(pid, f"Error en tareas del día: {e}")
+        plan = horario.plan_del_dia(pid, hoy_str(), meta)
+        # horarios que se pasaron sin publicar
+        for s in plan["slots"]:
+            h = datetime.fromisoformat(s["hora"])
+            if s["estado"] == "pendiente" and now - h > timedelta(minutes=TOLERANCIA) and not forzar:
+                s["estado"] = "perdido"
+                estado.alerta(pid, f"No se publicó a las {h.strftime('%H:%M')} (la nube no alcanzó a correr)")
+        horario.guardar_plan(pid, plan)
+        pend = [s for s in plan["slots"] if s["estado"] == "pendiente"]
+        hechos = sum(1 for s in plan["slots"] if s["estado"] in ("publicado", "parcial"))
+        estado.poner(pid, meta, proximo=pend[0]["hora"] if pend else None,
+                     estado="Completado" if not pend else ("En proceso" if hechos else "En espera"))
+        if not pend:
+            continue
+        slot = pend[0]
+        h = datetime.fromisoformat(slot["hora"])
+        if not forzar and h - now > timedelta(minutes=VENTANA_ANTES):
+            log(f"[{pid}] próximo a las {h.strftime('%H:%M')}; nada que hacer aún")
+            continue
+        estado.poner(pid, meta, estado="En proceso")
+        try:
+            r = preparar(pg, cookies)
+        except Exception as e:
+            estado.alerta(pid, str(e))
+            log(traceback.format_exc())
+            continue
+        if solo_preparar:
+            continue
+        espera = (h - ahora()).total_seconds()
+        if espera > 0 and not forzar:
+            log(f"[{pid}] listo; esperando {int(espera)} s hasta las {h.strftime('%H:%M')}")
+            time.sleep(espera)
+        try:
+            ok = publicar_todo(pg, tok, r, slot)
+            slot["estado"] = "publicado" if ok else "parcial"
+        except Exception as e:
+            slot["estado"] = "fallido"
+            estado.alerta(pid, str(e))
+        slot["video"] = r["video"]["id"]
+        slot["informe"] = r["informe"]
+        horario.guardar_plan(pid, plan)
+        pend = [s for s in plan["slots"] if s["estado"] == "pendiente"]
+        estado.poner(pid, meta, proximo=pend[0]["hora"] if pend else None,
+                     estado="Completado" if not pend else "En proceso")
+        shutil.rmtree(r["imagen"].parent, ignore_errors=True)
+    estado.archivar_dia()
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--forzar", action="store_true", help="no esperar la hora: preparar y publicar ya")
+    ap.add_argument("--solo-preparar", action="store_true", help="no publicar (pruebas)")
+    a = ap.parse_args()
+    tick(forzar=a.forzar, solo_preparar=a.solo_preparar)

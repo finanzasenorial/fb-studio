@@ -1,0 +1,7 @@
+yt-dlp
+pillow
+numpy
+scipy
+requests
+tzdata
+openpyxl

@@ -1,0 +1,127 @@
+"""Elige el siguiente video de la hoja de canales de una página.
+
+Regla (igual que la skill facebook1): se recorren los canales en el orden de la hoja, en círculo;
+de cada canal se toma el video más reciente que dure 46:59 o menos y que no se haya usado.
+"""
+import csv
+import io
+import json
+import re
+import subprocess
+import sys
+import urllib.parse
+
+import requests
+
+from .util import ESTADO, escribir_json, hoy_str, leer_json
+
+MAX_SEG = 2819  # 46:59
+
+
+YT = re.compile(r"https?://(?:www\.)?youtube\.com/(?:@[^\s\"/?]+|channel/UC[\w-]+|c/[^\s\"/?]+|user/[^\s\"/?]+)", re.I)
+
+
+def leer_canales(pagina: dict):
+    """Canales de la pestaña de la página, en orden (fila por fila, de izquierda a derecha).
+
+    Acepta el link escrito en una celda, como hipervínculo o con =HYPERLINK(...). El nombre es el
+    texto de la celda (o el de la celda de la izquierda si la celda solo tiene el link).
+    """
+    import openpyxl
+    m = re.search(r"/d/([\w-]+)", pagina["hoja"])
+    r = requests.get(f"https://docs.google.com/spreadsheets/d/{m.group(1)}/export?format=xlsx", timeout=120)
+    r.raise_for_status()
+    wb = openpyxl.load_workbook(io.BytesIO(r.content))
+    ws = wb[pagina.get("pestana", "Hoja 1")]
+    canales, vistos = [], set()
+    for row in ws.iter_rows():
+        for c in row:
+            v = c.value if isinstance(c.value, str) else ""
+            link, nombre = None, None
+            if c.hyperlink and c.hyperlink.target and YT.search(c.hyperlink.target):
+                link, nombre = YT.search(c.hyperlink.target).group(0), v
+            elif v.upper().startswith("=HYPERLINK(") and YT.search(v):
+                link = YT.search(v).group(0)
+                mm = re.search(r',\s*"([^"]*)"\s*\)\s*$', v)
+                nombre = mm.group(1) if mm else ""
+            elif YT.search(v):
+                link = YT.search(v).group(0)
+                izq = ws.cell(row=c.row, column=c.column - 1).value if c.column > 1 else None
+                nombre = str(izq).strip() if izq and not YT.search(str(izq)) else ""
+            if not link:
+                continue
+            if not nombre or YT.search(nombre) or nombre.startswith("http"):
+                izq = ws.cell(row=c.row, column=c.column - 1).value if c.column > 1 else None
+                nombre = str(izq).strip() if izq and not YT.search(str(izq)) else ""
+            link = link.rstrip("/")
+            if link.lower() in vistos:
+                continue
+            vistos.add(link.lower())
+            canales.append({"nombre": (nombre or link.split("/")[-1]).strip(), "url": link + "/videos"})
+    return canales
+
+
+def videos_de_canal(url: str, cookies=None):
+    """IDs y duración de los videos del canal, del más nuevo al más viejo."""
+    cmd = [sys.executable, "-m", "yt_dlp", "--flat-playlist", "-J", "--no-warnings", "--playlist-end", "60"]
+    if cookies:
+        cmd += ["--cookies", str(cookies)]
+    r = subprocess.run(cmd + [url], capture_output=True, timeout=300)
+    if r.returncode != 0:
+        return []
+    data = json.loads(r.stdout.decode("utf-8", "replace") or "{}")
+    out = []
+    for e in data.get("entries") or []:
+        if e.get("id") and len(e["id"]) == 11:
+            out.append({"id": e["id"], "dur": e.get("duration"), "titulo": e.get("title") or ""})
+    return out
+
+
+def catalogo(pagina: dict, cookies=None, forzar=False):
+    """Catálogo del día (se arma una vez al día para no consultar YouTube cada hora)."""
+    p = ESTADO / pagina["id"] / "catalogo.json"
+    cat = leer_json(p, {})
+    if not forzar and cat.get("fecha") == hoy_str() and cat.get("canales"):
+        return cat
+    canales = leer_canales(pagina)
+    for c in canales:
+        c["videos"] = videos_de_canal(c["url"], cookies)
+    cat = {"fecha": hoy_str(), "canales": canales}
+    escribir_json(p, cat)
+    return cat
+
+
+def usados(pagina_id: str):
+    d = leer_json(ESTADO / pagina_id / "usados.json", {})
+    return d
+
+
+def marcar_usado(pagina_id: str, vid: str, estado: str, extra=None):
+    p = ESTADO / pagina_id / "usados.json"
+    d = leer_json(p, {})
+    d[vid] = {"estado": estado, "fecha": hoy_str(), **(extra or {})}
+    escribir_json(p, d)
+
+
+def siguiente(pagina: dict, cookies=None, excluir=()):
+    """Devuelve {'id','canal','dur'} o None si no queda ninguno válido."""
+    cat = catalogo(pagina, cookies)
+    canales = cat["canales"]
+    if not canales:
+        return None
+    est_p = ESTADO / pagina["id"] / "rotacion.json"
+    est = leer_json(est_p, {"siguiente_canal": 0})
+    ya = usados(pagina["id"])
+    n = len(canales)
+    i0 = est.get("siguiente_canal", 0) % n
+    for k in range(n):
+        i = (i0 + k) % n
+        c = canales[i]
+        for v in c.get("videos", []):
+            if v["id"] in ya or v["id"] in excluir:
+                continue
+            if v.get("dur") is not None and v["dur"] > MAX_SEG:
+                continue
+            escribir_json(est_p, {"siguiente_canal": (i + 1) % n})
+            return {"id": v["id"], "canal": c["nombre"], "dur": v.get("dur"), "titulo": v.get("titulo", "")}
+    return None

@@ -1,0 +1,250 @@
+"""Detección de llamados a la acción (CTA).
+
+- Hablados: por los subtítulos (frase completa). Se quitan audio e imagen.
+- Visuales: botón rojo de "suscribirse" o texto en pantalla (OCR). Se congela la imagen y se
+  mantiene la narración mientras el CTA está en pantalla.
+"""
+import json
+import re
+import shutil
+import subprocess
+import unicodedata
+
+import numpy as np
+
+from .util import correr, ffmpeg
+
+FUERTES = [
+    "suscri*", "subscri*", "campanita", "activa las notificaciones", "dale like", "deja tu like", "me gusta al video",
+    "deja tu comentario", "dejanos tu comentario", "deja un comentario", "dejanos un comentario",
+    "en los comentarios", "en la caja de comentarios", "comenta abajo", "comentalo", "comenta si", "comenta que",
+    "comenta de donde", "comparte este video", "compartelo", "de donde nos ves", "desde donde nos ves",
+    "super chat", "superchat", "membresia", "unete al canal", "nuestro canal", "mi canal",
+    "bienvenidos al canal", "bienvenidos a este canal", "gracias por ver", "nos vemos en el proximo video",
+    "subscribe", "like the video", "in the comments", "leave a comment",
+]
+DEBILES = [
+    "dejame", "dejanos", "deja tu", "activa", "like", "cuentanos", "dinos", "escribe", "comparte", "apoya",
+    "comenta", "comentario", "comentarios", "este canal", "notificaciones",
+    "link", "enlace", "descripcion", "haz clic", "haz click", "da clic", "pulsa", "toca", "boton", "canal", "video",
+    "siguenos", "sigueme", "redes", "instagram", "tiktok", "facebook", "share", "follow", "bell",
+]
+# Palabras que, vistas en pantalla, cuentan como CTA visual
+VISUALES = ["suscri*", "subscri*", "campanita", "notificaciones", "dale like", "like", "comenta*", "comparte*",
+            "activa la campana", "share", "comment*"]
+
+
+def norm(s: str) -> str:
+    s = unicodedata.normalize("NFD", s or "")
+    s = "".join(c for c in s if unicodedata.category(c) != "Mn").lower()
+    return " " + re.sub(r"[^a-z0-9ñ]+", " ", s).strip() + " "
+
+
+def _keys(lista):
+    out = []
+    for raw in lista:
+        stem = raw.rstrip().endswith("*")
+        k = norm(raw.rstrip("* ")).strip()
+        if k:
+            out.append((" " + k if stem else " " + k + " ", raw.rstrip("* ")))
+    return out
+
+
+KF, KD, KV = _keys(FUERTES), _keys(DEBILES), _keys(VISUALES)
+
+
+def _first(plain, keys):
+    for pat, name in keys:
+        if pat in plain:
+            return name
+    return None
+
+
+def map_sb(t, segs):
+    """Tiempo del video original -> video descargado (sin los tramos de SponsorBlock)."""
+    shift = 0.0
+    for g in segs:
+        if g["S"] <= t < g["E"]:
+            return None
+        if t >= g["E"]:
+            shift += g["E"] - g["S"]
+    return t - shift
+
+
+def hablados(subs_path, sb_segs):
+    """Intervalos [(ini, fin, texto)] en el tiempo del video descargado."""
+    data = json.loads(open(subs_path, encoding="utf-8").read())
+    frases = []
+    for ev in data.get("events") or []:
+        segs = ev.get("segs")
+        if not segs:
+            continue
+        text = re.sub(r"\s+", " ", "".join(s.get("utf8", "") for s in segs)).strip()
+        if not text:
+            continue
+        st = ev.get("tStartMs", 0) / 1000.0
+        en = st + ev.get("dDurationMs", 0) / 1000.0
+        p = norm(text)
+        frases.append({"S": st, "E": en, "T": text, "F": _first(p, KF), "D": _first(p, KD), "tag": None})
+    fuertes = [f for f in frases if f["F"]]
+    for f in frases:
+        if f["F"]:
+            f["tag"] = f["F"]
+        elif f["D"]:
+            for g in fuertes:
+                gap = max(0.0, max(f["S"], g["S"]) - min(f["E"], g["E"]))
+                if gap < 3:
+                    f["tag"] = f["D"] + "+" + g["F"]
+                    break
+    merged = []
+    for f in sorted((f for f in frases if f["tag"]), key=lambda f: f["S"]):
+        if merged and f["S"] - merged[-1]["E"] < 1.0:
+            merged[-1]["E"] = max(merged[-1]["E"], f["E"])
+            if f["T"] not in merged[-1]["T"]:
+                merged[-1]["T"] += " / " + f["T"]
+        else:
+            merged.append({"S": f["S"], "E": f["E"], "T": f["T"]})
+    out = []
+    for m in merged:
+        a = map_sb(m["S"] - 0.3, sb_segs)
+        b = map_sb(m["E"] + 0.3, sb_segs)
+        a = a if a is not None else map_sb(m["S"], sb_segs)
+        b = b if b is not None else map_sb(m["E"], sb_segs)
+        if a is None or b is None or b <= 0:
+            continue
+        out.append((max(0.0, a), b, m["T"]))
+    return out
+
+
+# ---------------- visuales ----------------
+def _boton_rojo(frame):
+    """Caja (x0, y0, x1, y1) de un botón rojo con texto blanco (estilo SUSCRIBIRSE), o None."""
+    from scipy import ndimage
+    r, g, b = frame[..., 0].astype(int), frame[..., 1].astype(int), frame[..., 2].astype(int)
+    red = (r >= 150) & (g <= 110) & (b <= 110) & ((r - g) >= 70) & ((r - b) >= 60)
+    white = (r >= 200) & (g >= 200) & (b >= 200)
+    if red.mean() < 0.002:
+        return None
+    dil = ndimage.binary_dilation(red, iterations=2)
+    lab, n = ndimage.label(dil)
+    h, w = red.shape
+    for sl in ndimage.find_objects(lab):
+        if sl is None:
+            continue
+        bh = sl[0].stop - sl[0].start
+        bw = sl[1].stop - sl[1].start
+        if bw < 0.05 * w or bw > 0.40 * w or bh < 3:
+            continue
+        ar = bw / bh
+        if ar < 1.5 or ar > 7:
+            continue
+        area = bw * bh
+        if red[sl].sum() / area < 0.30 or white[sl].sum() / area < 0.03:
+            continue
+        return (sl[1].start, sl[0].start, sl[1].stop, sl[0].stop)
+    return None
+
+
+TESS = shutil.which("tesseract") or next(
+    (p for p in (r"C:\Program Files\Tesseract-OCR\tesseract.exe",) if __import__("os").path.exists(p)), None)
+_LANGS = None
+
+
+def _langs():
+    global _LANGS
+    if _LANGS is None:
+        r = subprocess.run([TESS, "--list-langs"], capture_output=True)
+        have = r.stdout.decode("utf-8", "replace").split()
+        _LANGS = "+".join(l for l in ("spa", "eng") if l in have) or "eng"
+    return _LANGS
+
+
+def _ocr_cajas(frame_png: bytes):
+    """Palabras CTA vistas en el cuadro: [(palabra, (x0, y0, x1, y1))]."""
+    if not TESS:
+        return []
+    r = subprocess.run([TESS, "stdin", "stdout", "-l", _langs(), "--psm", "11", "tsv"],
+                       input=frame_png, capture_output=True, timeout=60)
+    out = []
+    for line in r.stdout.decode("utf-8", "replace").splitlines()[1:]:
+        c = line.split("\t")
+        if len(c) < 12 or not c[11].strip():
+            continue
+        try:
+            conf = float(c[10])
+        except ValueError:
+            continue
+        if conf < 50:
+            continue
+        k = _first(norm(c[11]), KV)
+        if k:
+            x, y, w, h = map(int, c[6:10])
+            out.append((k, (x, y, x + w, y + h)))
+    return out
+
+
+def visuales(video, desde: float, dur: float, paso: float = 1.0):
+    """CTA en pantalla (tiempo del video descargado).
+
+    Devuelve (intervalos, aviso, zona):
+    - intervalos [(ini, fin, motivo)] para congelar la imagen mientras se ve el CTA.
+    - zona (x0, y0, x1, y1) en fracciones del cuadro cuando el CTA está fijo en casi todo el video:
+      en ese caso no se congela (quedaría el video detenido) y la zona se limpia con zoom + difuminado.
+    """
+    from PIL import Image
+    import io
+    W, H = 640, 360
+    r = correr([ffmpeg(), "-v", "error", "-ss", f"{desde:.3f}", "-i", str(video), "-an",
+                "-vf", f"fps=1/{paso},scale={W}:{H}", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
+               check=False, binario=True)
+    buf = np.frombuffer(r.stdout, dtype=np.uint8)
+    n = buf.size // (W * H * 3)
+    frames = buf[: n * W * H * 3].reshape(n, H, W, 3)
+    marcas, cajas = [], []
+    for i in range(n):
+        f = frames[i]
+        t = desde + i * paso
+        motivo, boxes = None, []
+        caja = _boton_rojo(f)
+        if caja:
+            motivo, boxes = "botón de suscribirse", [caja]
+        if TESS:
+            bio = io.BytesIO()
+            Image.fromarray(f).save(bio, "PNG")
+            words = _ocr_cajas(bio.getvalue())
+            if words:
+                motivo = motivo or f"texto «{words[0][0]}»"
+                boxes += [b for _, b in words]
+        if motivo:
+            marcas.append((t, motivo))
+            cajas += boxes
+    aviso = "" if TESS else "sin OCR (solo botón rojo)"
+    # cobertura real: los huecos de menos de 4 s cuentan como letrero (el lector no ve todos los cuadros)
+    cubierto, ini, prev = 0.0, None, None
+    for t, _ in marcas:
+        if ini is None:
+            ini = prev = t
+        elif t - prev <= 4.0:
+            prev = t
+        else:
+            cubierto += prev - ini + paso
+            ini = prev = t
+    if ini is not None:
+        cubierto += prev - ini + paso
+    if n and cubierto / (n * paso) > 0.35:
+        a = np.array(cajas, dtype=float)
+        # zona estable del letrero (sin valores sueltos) + margen para íconos (pulgar, campana)
+        x0, y0 = np.percentile(a[:, 0], 3), np.percentile(a[:, 1], 3)
+        x1, y1 = np.percentile(a[:, 2], 97), np.percentile(a[:, 3], 97)
+        mw, mh = (x1 - x0) * 0.25 + 12, (y1 - y0) * 0.15 + 10
+        zona = (max(0, x0 - mw) / W, max(0, y0 - mh) / H, min(W, x1 + mw) / W, min(H, y1 + mh) / H)
+        return [], f"CTA fijo en {round(100 * cubierto / (n * paso))}% del video: se limpió con zoom + difuminado", zona
+    # juntar cuadros seguidos en intervalos (±0.6 s de margen)
+    out = []
+    for t, m in marcas:
+        a, b = max(desde, t - 0.6), min(dur, t + paso + 0.6)
+        if out and a <= out[-1][1]:
+            out[-1] = (out[-1][0], b, out[-1][2])
+        else:
+            out.append((a, b, m))
+    return out, aviso, None
