@@ -90,11 +90,28 @@ jobs:
           [ -z "$YT_COOKIES" ] && YT_COOKIES="$YT_COOKIES_RESPALDO" && echo "cookies: del secreto" >> "$REG"
           export YT_COOKIES
           exec 3>&1   # fd 3: consola de GitHub, solo para ocultar claves (::add-mask::)
+          # Avance en vivo: cada 2 min sube el registro y el estado de hoy a las notas privadas
+          # (desde una copia aparte, para no estorbar a la corrida).
+          AV="$RUNNER_TEMP/avance"
+          git -C estado worktree add -q --detach "$AV" HEAD 2>/dev/null
+          (
+            while sleep 120; do
+              cd "$AV" || break
+              git fetch -q origin main && git reset -q --hard origin/main
+              mkdir -p registros && cp "$GITHUB_WORKSPACE/$REG" registros/ 2>/dev/null
+              cp "$GITHUB_WORKSPACE/estado/hoy.json" . 2>/dev/null
+              git add registros hoy.json 2>/dev/null
+              git -c user.name="FB Studio" -c user.email="fbstudio@users.noreply.github.com" commit -q -m "avance $(TZ=America/Mexico_City date +%H:%M)" 2>/dev/null \
+                && git push -q origin HEAD:main 2>/dev/null
+            done
+          ) &
+          AVANCE_PID=$!
           set +e
           if [ "${{ inputs.publicar_prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba" --publicar --pagina "${{ inputs.pagina }}" >> "$REG" 2>&1
           elif [ "${{ inputs.prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba" --pagina "${{ inputs.pagina }}" >> "$REG" 2>&1
           elif [ "${{ inputs.forzar }}" = "true" ]; then python run.py --forzar >> "$REG" 2>&1; else python run.py >> "$REG" 2>&1; fi
           rc=$?
+          kill $AVANCE_PID 2>/dev/null; git -C estado worktree remove --force "$AV" 2>/dev/null
           if [ $rc -eq 0 ]; then echo "Corrida correcta."; else echo "Corrida con error (código $rc). Detalle en las notas privadas."; fi
           exit $rc
 
