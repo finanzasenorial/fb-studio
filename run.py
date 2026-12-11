@@ -232,6 +232,11 @@ def tick(forzar=False, solo_preparar=False):
 def prueba(destino, publicar_ya=False):
     """Baja y edita un video de la primera página. Con publicar_ya, además lo publica ahora mismo."""
     pg = leer_json(CONFIG / "paginas.json", [])[0]
+    tok = None
+    if publicar_ya:
+        tok = tokens().get(pg["id"])
+        if not tok:
+            raise SystemExit("Falta la clave de Facebook de esta página")
     cookies = cookies_file()
     v = elegir.siguiente(pg, cookies, set())
     log(f"[prueba] video {v['id']} ({v['canal']})")
@@ -245,7 +250,6 @@ def prueba(destino, publicar_ya=False):
     log("[prueba] listo:", json.dumps(r["informe"], ensure_ascii=False, default=str)[:800])
     if publicar_ya:
         r["video"] = v
-        tok = tokens().get(pg["id"])
         ok = publicar_todo(pg, tok, r, {"hora": ahora().isoformat()})
         pubs = leer_json(ESTADO / pg["id"] / "publicaciones.json", [])
         log("[prueba] publicación:", json.dumps(pubs[-1] if pubs else {}, ensure_ascii=False))
