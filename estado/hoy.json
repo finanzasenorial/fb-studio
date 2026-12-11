@@ -1,1 +1,33 @@
-{}
+{
+  "fecha": "2026-12-10",
+  "paginas": {
+    "pagina1": {
+      "meta": 10,
+      "videos": 0,
+      "imagenes": 0,
+      "reels": 1,
+      "historias": 1,
+      "posts": 1,
+      "estado": "En espera",
+      "proximo": null,
+      "actividad": [
+        {
+          "tipo": "historia",
+          "texto": "Historia publicada",
+          "hora": "Hoy 22:06"
+        },
+        {
+          "tipo": "reel",
+          "texto": "Reel publicado",
+          "hora": "Hoy 22:06"
+        },
+        {
+          "tipo": "post",
+          "texto": "Imagen publicada",
+          "hora": "Hoy 22:05"
+        }
+      ],
+      "fallas": 0
+    }
+  }
+}
