@@ -63,7 +63,8 @@ jobs:
 
       - name: Trabajo del turno
         env:
-          YT_COOKIES: ${{ secrets.YT_COOKIES }}
+          YT_COOKIES_RESPALDO: ${{ secrets.YT_COOKIES }}
+          COOKIES_KEY: ${{ secrets.COOKIES_KEY }}
           FB_TOKENS: ${{ secrets.FB_TOKENS }}
           WA_AVISOS: ${{ secrets.WA_AVISOS }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -73,6 +74,15 @@ jobs:
           mkdir -p estado/registros
           REG="estado/registros/$(TZ=America/Mexico_City date +%F).log"
           echo "===== $(TZ=America/Mexico_City date '+%F %H:%M') =====" >> "$REG"
+          # Cookies: las frescas que deja la computadora de Oracle (cifradas en las notas privadas);
+          # si no hay o no se pueden leer, las del secreto YT_COOKIES.
+          YT_COOKIES=""
+          if [ -f estado/yt_cookies.enc ] && [ -n "$COOKIES_KEY" ]; then
+            YT_COOKIES="$(openssl enc -d -aes-256-cbc -pbkdf2 -pass env:COOKIES_KEY -in estado/yt_cookies.enc 2>/dev/null)" || YT_COOKIES=""
+            [ -n "$YT_COOKIES" ] && echo "cookies: de Oracle ($(sed -n 's/.*"fecha": "\([^"]*\)".*/\1/p' estado/yt_cookies_estado.json 2>/dev/null))" >> "$REG"
+          fi
+          [ -z "$YT_COOKIES" ] && YT_COOKIES="$YT_COOKIES_RESPALDO" && echo "cookies: del secreto" >> "$REG"
+          export YT_COOKIES
           set +e
           if [ "${{ inputs.publicar_prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba" --publicar --pagina "${{ inputs.pagina }}" >> "$REG" 2>&1
           elif [ "${{ inputs.prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba" --pagina "${{ inputs.pagina }}" >> "$REG" 2>&1
