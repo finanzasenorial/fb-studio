@@ -6,6 +6,8 @@ En cada corrida, por cada página activa:
    lo edita (intro, CTA, plantilla), espera a la hora y publica imagen + reel, y sube el inicio del reel como historia.
 """
 import argparse
+import time as _t0
+_INICIO = _t0.time()
 import json
 import os
 import shutil
@@ -22,6 +24,26 @@ from fbstudio.util import CONFIG, ESTADO, TRABAJO, ahora, escribir_json, hoy_str
 
 _PRED = json.loads((Path(__file__).parent / "config" / "predeterminados.json").read_text(encoding="utf-8"))
 VENTANA_ANTES = _PRED["pedir_video_min_antes"]            # se pide y prepara el video 30 min antes
+
+
+def anticipacion(pid):
+    """Minutos antes de la hora en que se empieza a trabajar: 2 × lo que suele tardar la preparación."""
+    t = [x["min"] for x in leer_json(ESTADO / pid / "tiempos.json", [])][-_PRED.get("anticipacion_medidas", 10):]
+    if not t:
+        return VENTANA_ANTES
+    t = sorted(t); med = t[len(t) // 2] if len(t) % 2 else (t[len(t) // 2 - 1] + t[len(t) // 2]) / 2
+    return max(_PRED.get("anticipacion_minima_min", 20), round(med * _PRED.get("anticipacion_factor", 2)))
+
+
+def medir_tiempo(pid, video_id):
+    """Guarda cuánto tardó esta corrida desde que arrancó en GitHub hasta tener el video listo."""
+    inicio = float(os.environ.get("FBS_INICIO") or _INICIO)
+    mins = round((time.time() - inicio) / 60, 1)
+    p = ESTADO / pid / "tiempos.json"
+    t = leer_json(p, [])
+    t.append({"fecha": ahora().isoformat(timespec="minutes"), "video": video_id, "min": mins})
+    escribir_json(p, t[-60:])
+    log(f"[{pid}] preparación: {mins} min (anticipación ahora: {anticipacion(pid)} min)")
 SEP_TRAS_RETRASO = _PRED["separacion_tras_retraso_min"]   # tras un retraso, la siguiente 1 h después
 FIN_DIA = (lambda h, m: h * 60 + m)(*map(int, _PRED["ultima_permitida"].split(":")))
 INTENTOS = 3            # videos distintos a probar si uno falla
@@ -218,8 +240,9 @@ def tick(forzar=False, solo_preparar=False):
             continue
         slot = pend[0]
         h = datetime.fromisoformat(slot["hora"])
-        if not forzar and h - now > timedelta(minutes=VENTANA_ANTES):
-            log(f"[{pid}] próximo a las {h.strftime('%H:%M')}; nada que hacer aún")
+        antes = anticipacion(pid)
+        if not forzar and h - now > timedelta(minutes=antes):
+            log(f"[{pid}] próximo a las {h.strftime('%H:%M')} (se empieza {antes} min antes); nada que hacer aún")
             continue
         estado.poner(pid, meta, estado="En proceso")
         try:
@@ -228,6 +251,7 @@ def tick(forzar=False, solo_preparar=False):
             estado.alerta(pid, str(e))
             log(traceback.format_exc())
             continue
+        medir_tiempo(pid, r["video"]["id"])
         if solo_preparar:
             continue
         espera = (h - ahora()).total_seconds()

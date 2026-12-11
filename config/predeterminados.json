@@ -8,11 +8,20 @@
   "horario_fijo": "uno por hora desde las 9:00",
   "separacion_minima_min": 40,
   "pedir_video_min_antes": 30,
+  "anticipacion_factor": 2,
+  "anticipacion_medidas": 10,
+  "anticipacion_minima_min": 20,
+  "anticipacion": "se mide cuánto tarda la nube en preparar cada video (desde que arranca hasta que está listo); se empieza 2× la mediana de las últimas 10 medidas antes de la hora. Sin medidas, 30 min.",
   "separacion_tras_retraso_min": 60,
   "avisar_retrasos": false,
   "avisar_solo": "fallas al publicar imagen, video o historia (o al no poder preparar el video)",
   "reporte_hora": 22,
-  "reporte_incluye": ["videos publicados", "seguidores y cambio", "vistas de reels del día", "vistas totales"],
+  "reporte_incluye": [
+    "videos publicados",
+    "seguidores y cambio",
+    "vistas de reels del día",
+    "vistas totales"
+  ],
   "historia_seg": 60,
   "analisis": "métricas a 24h/3d/7d; rankings por canal, hora, día y duración; canales y horarios se ajustan por desempeño"
 }
