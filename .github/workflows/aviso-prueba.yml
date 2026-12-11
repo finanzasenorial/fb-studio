@@ -1,19 +1,27 @@
 name: Aviso de prueba
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      texto:
+        description: "Texto del mensaje (vacío = mensaje de prueba)"
+        required: false
+        default: ""
 permissions: {}
 jobs:
   aviso:
     runs-on: ubuntu-latest
     steps:
-      - name: Mandar mensaje de prueba a Telegram
+      - name: Mandar mensaje a Telegram
         env:
           TG_AVISOS: ${{ secrets.TG_AVISOS }}
+          TEXTO: ${{ inputs.texto }}
         run: |
           python3 - <<'PY'
           import json, os, urllib.request
           c = json.loads(os.environ["TG_AVISOS"])
           print(f"::add-mask::{c['token']}")
-          d = json.dumps({"chat_id": c["chat_id"], "text": "FB Studio · Prueba desde la nube\n\nSi ves esto en tu teléfono, los avisos ya funcionan. ✅"}).encode()
+          t = os.environ.get("TEXTO", "").replace("\\n", "\n").strip() or "FB Studio · Prueba desde la nube\n\nSi ves esto en tu teléfono, los avisos ya funcionan. ✅"
+          d = json.dumps({"chat_id": c["chat_id"], "text": t[:4000]}).encode()
           r = urllib.request.urlopen(urllib.request.Request(f"https://api.telegram.org/bot{c['token']}/sendMessage", data=d, headers={"Content-Type": "application/json"}), timeout=60)
           print("Enviado" if json.load(r).get("ok") else "No enviado")
           PY
