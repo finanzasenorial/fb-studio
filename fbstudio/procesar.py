@@ -1,4 +1,5 @@
-"""Del video descargado a los tres archivos que se publican: imagen, reel (1:1) e historia (9:16)."""
+"""Del video descargado a los dos archivos que prepara la app: imagen y reel (1:1).
+La historia no se prepara aquí: al publicar se sube el inicio del mismo reel."""
 import time
 
 from . import cta, editar, intro
@@ -47,7 +48,6 @@ def procesar(d: dict, cfg_pagina: dict, log=print):
     editar.armar(video, png, reel, segs, zona)
     informe["dur_final"] = round(duracion(reel), 1)
     log(f"reel listo: {informe['dur_final']}s")
-    story = editar.historia(reel, carpeta / "historia.mp4", cfg_pagina.get("fondo", "#FFD600"))
     img = imagen_post(titulo, d["miniatura"], cfg_pagina, carpeta / "imagen.jpg")
     informe["segundos_proceso"] = round(time.time() - t_ini)
-    return {"imagen": img, "reel": reel, "historia": story, "informe": informe}
+    return {"imagen": img, "reel": reel, "informe": informe}

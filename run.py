@@ -3,7 +3,7 @@
 En cada corrida, por cada página activa:
 1. Arma (una vez al día) el plan de horarios y el catálogo de videos; mide lo publicado ayer.
 2. Si hay una publicación programada en los próximos 50 minutos: elige el video, lo descarga,
-   lo edita (intro, CTA, plantilla), espera a la hora y publica imagen + reel + historia.
+   lo edita (intro, CTA, plantilla), espera a la hora y publica imagen + reel, y sube el inicio del reel como historia.
 """
 import argparse
 import json
@@ -135,7 +135,9 @@ def publicar_todo(pg, tok, r, slot):
     except Exception as e:
         errores.append(f"reel: {e}")
     try:
-        res["historia"] = publicar.historia(tok["page_id"], tok["token"], r["historia"])
+        from fbstudio.editar import historia as cortar_historia
+        hist = cortar_historia(r["reel"], Path(r["reel"]).with_name("historia.mp4"))
+        res["historia"] = publicar.historia(tok["page_id"], tok["token"], hist)
         estado.sumar(pid, "historias", meta=meta); estado.actividad(pid, "historia", "Historia publicada", meta)
     except Exception as e:
         errores.append(f"historia: {e}")
@@ -222,7 +224,7 @@ def prueba(destino):
     r = procesar(d, pg, log=lambda *a: log("[prueba]", *a))
     out = Path(destino)
     out.mkdir(parents=True, exist_ok=True)
-    for k in ("imagen", "reel", "historia"):
+    for k in ("imagen", "reel"):
         shutil.copy2(r[k], out / Path(r[k]).name)
     escribir_json(out / "informe.json", {"video": v, **r["informe"]})
     log("[prueba] listo:", json.dumps(r["informe"], ensure_ascii=False, default=str)[:800])

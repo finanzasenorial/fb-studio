@@ -193,8 +193,9 @@ def armar(video: Path, plantilla_png: Path, salida: Path, segs, zona=None, timeo
     return salida
 
 
-def historia(video_1x1: Path, salida: Path, color_fondo: str, max_seg: float = 59.0):
-    """Historia 1080x1920: el video cuadrado centrado sobre el color de la página (máx. 60 s)."""
+def historia(video_1x1: Path, salida: Path, color_fondo: str = "#000000", max_seg: float = 59.0):
+    """Historia = los primeros 60 s del reel publicado, centrado en 9:16 sobre negro
+    (igual que cuando se comparte un reel a la historia desde Facebook)."""
     r, g, b = hex_rgb(color_fondo)
     dur = min(max_seg, duracion(video_1x1))
     correr([ffmpeg(), "-y", "-hide_banner", "-loglevel", "error", "-t", f"{dur:.2f}", "-i", str(video_1x1),
