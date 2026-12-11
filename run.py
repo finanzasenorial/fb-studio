@@ -25,8 +25,13 @@ TOLERANCIA = 30         # minutos de retraso aceptables para publicar
 INTENTOS = 3            # videos distintos a probar si uno falla
 
 
+import re as _re
+
+
 def log(*a):
-    print(time.strftime("%H:%M:%S"), *a, flush=True)
+    txt = " ".join(str(x) for x in a)
+    txt = _re.sub(r"EAA[A-Za-z0-9]{20,}", "[clave oculta]", txt)   # nunca mostrar claves de Facebook
+    print(time.strftime("%H:%M:%S"), txt, flush=True)
 
 
 def cookies_file():
@@ -51,7 +56,11 @@ def cookies_file():
 
 def tokens():
     try:
-        return json.loads(os.environ.get("FB_TOKENS", "{}"))
+        toks = json.loads(os.environ.get("FB_TOKENS", "{}"))
+        for v in toks.values():
+            if os.environ.get("GITHUB_ACTIONS") and v.get("token"):
+                print(f"::add-mask::{v['token']}", flush=True)
+        return toks
     except Exception:
         return {}
 
@@ -214,8 +223,8 @@ def tick(forzar=False, solo_preparar=False):
     estado.archivar_dia()
 
 
-def prueba(destino):
-    """Baja y edita un video de la primera página, sin publicar ni contar para el día."""
+def prueba(destino, publicar_ya=False):
+    """Baja y edita un video de la primera página. Con publicar_ya, además lo publica ahora mismo."""
     pg = leer_json(CONFIG / "paginas.json", [])[0]
     cookies = cookies_file()
     v = elegir.siguiente(pg, cookies, set())
@@ -228,6 +237,14 @@ def prueba(destino):
         shutil.copy2(r[k], out / Path(r[k]).name)
     escribir_json(out / "informe.json", {"video": v, **r["informe"]})
     log("[prueba] listo:", json.dumps(r["informe"], ensure_ascii=False, default=str)[:800])
+    if publicar_ya:
+        r["video"] = v
+        tok = tokens().get(pg["id"])
+        ok = publicar_todo(pg, tok, r, {"hora": ahora().isoformat()})
+        pubs = leer_json(ESTADO / pg["id"] / "publicaciones.json", [])
+        log("[prueba] publicación:", json.dumps(pubs[-1] if pubs else {}, ensure_ascii=False))
+        if not ok:
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":
@@ -235,8 +252,9 @@ if __name__ == "__main__":
     ap.add_argument("--forzar", action="store_true", help="no esperar la hora: preparar y publicar ya")
     ap.add_argument("--solo-preparar", action="store_true", help="no publicar (pruebas)")
     ap.add_argument("--prueba", help="bajar y editar 1 video y dejarlo en esta carpeta (no publica)")
+    ap.add_argument("--publicar", action="store_true", help="con --prueba: publicarlo ya en la página")
     a = ap.parse_args()
     if a.prueba:
-        prueba(a.prueba)
+        prueba(a.prueba, publicar_ya=a.publicar)
     else:
         tick(forzar=a.forzar, solo_preparar=a.solo_preparar)

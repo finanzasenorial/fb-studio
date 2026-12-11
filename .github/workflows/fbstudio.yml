@@ -13,6 +13,10 @@ on:
         description: "Prueba: bajar y editar 1 video sin publicar"
         type: boolean
         default: false
+      publicar_prueba:
+        description: "Publicar ya 1 video de prueba en la página"
+        type: boolean
+        default: false
 
 concurrency:
   group: fbstudio
@@ -51,11 +55,12 @@ jobs:
           FB_TOKENS: ${{ secrets.FB_TOKENS }}
           FBS_TRABAJO: ${{ runner.temp }}/trabajo
         run: |
-          if [ "${{ inputs.prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba"
+          if [ "${{ inputs.publicar_prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba" --publicar
+          elif [ "${{ inputs.prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba"
           elif [ "${{ inputs.forzar }}" = "true" ]; then python run.py --forzar; else python run.py; fi
 
       - name: Resultado de la prueba
-        if: inputs.prueba
+        if: always() && (inputs.prueba || inputs.publicar_prueba)
         uses: actions/upload-artifact@v6
         with:
           name: prueba
