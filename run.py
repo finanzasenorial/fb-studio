@@ -56,12 +56,18 @@ def cookies_file():
 
 def tokens():
     try:
-        toks = json.loads(os.environ.get("FB_TOKENS", "{}"))
+        crudo = os.environ.get("FB_TOKENS", "").strip().lstrip("\ufeff")
+        if not crudo:
+            log("! FB_TOKENS está vacío")
+            return {}
+        toks = json.loads(crudo)
         for v in toks.values():
             if os.environ.get("GITHUB_ACTIONS") and v.get("token"):
                 print(f"::add-mask::{v['token']}", flush=True)
+        log(f"claves de Facebook: {', '.join(toks)}")
         return toks
-    except Exception:
+    except Exception as e:
+        log(f"! FB_TOKENS no se pudo leer ({type(e).__name__}, {len(crudo)} caracteres, empieza con {crudo[:1]!r})")
         return {}
 
 
