@@ -20,8 +20,9 @@ from fbstudio.descargar import ErrorDescarga, descargar
 from fbstudio.procesar import procesar
 from fbstudio.util import CONFIG, ESTADO, TRABAJO, ahora, escribir_json, hoy_str, leer_json
 
-VENTANA_ANTES = 50      # minutos antes de la hora en que se empieza a preparar
-TOLERANCIA = 30         # minutos de retraso aceptables para publicar
+VENTANA_ANTES = 30      # minutos antes de la hora en que se pide y prepara el video
+SEP_TRAS_RETRASO = 60   # si una publicación sale tarde, la siguiente va al menos 1 h después
+FIN_DIA = 23 * 60 + 30  # nada se publica después de las 23:30
 INTENTOS = 3            # videos distintos a probar si uno falla
 
 
@@ -162,6 +163,25 @@ def publicar_todo(pg, tok, r, slot):
     return not errores
 
 
+def recorrer_horarios(plan, publicado):
+    """Un retraso no es error: la siguiente publicación va 1 h después de la hora real, y las demás se recorren
+    conservando su separación (mínimo 40 min). Lo que ya no cabe antes de las 23:30 se omite sin aviso."""
+    previo_plan, previo_real, primero = None, publicado, True
+    for s in plan["slots"]:
+        if s["estado"] != "pendiente":
+            continue
+        h = datetime.fromisoformat(s["hora"])
+        sep = SEP_TRAS_RETRASO if primero else max(40, (h - previo_plan).total_seconds() / 60)
+        nueva = max(h, previo_real + timedelta(minutes=sep))
+        previo_plan, previo_real, primero = h, nueva, False
+        if nueva.hour * 60 + nueva.minute > FIN_DIA or nueva.date() != h.date():
+            s["estado"] = "omitido"
+            continue
+        if nueva != h:
+            s["hora_original"] = s.get("hora_original", s["hora"])
+            s["hora"] = nueva.replace(second=0, microsecond=0).isoformat()
+
+
 def tick(forzar=False, solo_preparar=False):
     paginas = leer_json(CONFIG / "paginas.json", [])
     toks = tokens()
@@ -177,13 +197,6 @@ def tick(forzar=False, solo_preparar=False):
         except Exception as e:
             estado.alerta(pid, f"Error en tareas del día: {e}")
         plan = horario.plan_del_dia(pid, hoy_str(), meta)
-        # horarios que se pasaron sin publicar
-        for s in plan["slots"]:
-            h = datetime.fromisoformat(s["hora"])
-            if s["estado"] == "pendiente" and now - h > timedelta(minutes=TOLERANCIA) and not forzar:
-                s["estado"] = "perdido"
-                estado.alerta(pid, f"No se publicó a las {h.strftime('%H:%M')} (la nube no alcanzó a correr)")
-        horario.guardar_plan(pid, plan)
         pend = [s for s in plan["slots"] if s["estado"] == "pendiente"]
         hechos = sum(1 for s in plan["slots"] if s["estado"] in ("publicado", "parcial"))
         estado.poner(pid, meta, proximo=pend[0]["hora"] if pend else None,
@@ -216,6 +229,8 @@ def tick(forzar=False, solo_preparar=False):
             estado.alerta(pid, str(e))
         slot["video"] = r["video"]["id"]
         slot["informe"] = r["informe"]
+        slot["publicado_en"] = ahora().isoformat(timespec="seconds")
+        recorrer_horarios(plan, ahora())
         horario.guardar_plan(pid, plan)
         pend = [s for s in plan["slots"] if s["estado"] == "pendiente"]
         estado.poner(pid, meta, proximo=pend[0]["hora"] if pend else None,
