@@ -216,12 +216,34 @@ def recorrer_horarios(plan, publicado):
             s["hora"] = nueva.replace(second=0, microsecond=0).isoformat()
 
 
+def vigilar_oracle():
+    """Avisa (una vez al día) si la computadora de Oracle dejó de renovar las cookies."""
+    e = leer_json(ESTADO / "yt_cookies_estado.json", {})
+    if not e:
+        return
+    try:
+        fecha = datetime.strptime(e.get("fecha", ""), "%Y-%m-%d %H:%M").replace(tzinfo=ahora().tzinfo)
+    except ValueError:
+        return
+    horas = (ahora() - fecha).total_seconds() / 3600
+    n = len(avisos.FALLAS_TURNO)
+    if not e.get("ok"):
+        avisos.falla("oracle", "La cuenta de YouTube en Oracle perdió la sesión: hay que volver a iniciar sesión en la pantalla de Oracle")
+    elif horas > 7:
+        avisos.falla("oracle", "Oracle lleva más de 7 h sin renovar las cookies: revisar que la computadora de Oracle siga encendida")
+    del avisos.FALLAS_TURNO[n:]   # solo aviso (1 vez al día); no marca la corrida en rojo
+
+
 def tick(forzar=False, solo_preparar=False):
     paginas = [{**{k: v for k, v in _PRED.items() if not k.startswith("_")}, **pg}
                for pg in leer_json(CONFIG / "paginas.json", [])]
     toks = tokens()
     cookies = cookies_file()
     now = ahora()
+    try:
+        vigilar_oracle()
+    except Exception as e:
+        log(f"! vigilar Oracle: {e}")
     for pg in paginas:
         if not pg.get("activo", True) or hoy_str() < pg.get("desde", ""):
             continue
