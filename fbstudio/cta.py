@@ -243,7 +243,7 @@ def visuales(video, desde: float, dur: float, paso: float = 1.0):
     # (barra blanca, logo, botón) empiezan antes y terminan después de lo que el lector reconoce
     out = []
     for t, m in marcas:
-        a, b = max(desde, t - 3.0), min(dur, t + paso + 2.5)
+        a, b = max(desde, t - 4.0), min(dur, t + paso + 2.5)
         if out and a <= out[-1][1]:
             out[-1] = (out[-1][0], b, out[-1][2])
         else:
