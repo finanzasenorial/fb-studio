@@ -239,10 +239,11 @@ def visuales(video, desde: float, dur: float, paso: float = 1.0):
         mw, mh = (x1 - x0) * 0.25 + 12, (y1 - y0) * 0.15 + 10
         zona = (max(0, x0 - mw) / W, max(0, y0 - mh) / H, min(W, x1 + mw) / W, min(H, y1 + mh) / H)
         return [], f"CTA fijo en {round(100 * cubierto / (n * paso))}% del video: se limpió con zoom + difuminado", zona
-    # juntar cuadros seguidos en intervalos (±0.6 s de margen)
+    # juntar cuadros seguidos en intervalos; margen amplio porque las animaciones
+    # (barra blanca, logo, botón) empiezan antes y terminan después de lo que el lector reconoce
     out = []
     for t, m in marcas:
-        a, b = max(desde, t - 0.6), min(dur, t + paso + 0.6)
+        a, b = max(desde, t - 3.0), min(dur, t + paso + 2.5)
         if out and a <= out[-1][1]:
             out[-1] = (out[-1][0], b, out[-1][2])
         else:
