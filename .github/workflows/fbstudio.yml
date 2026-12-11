@@ -131,4 +131,5 @@ jobs:
           git config user.email "fbstudio@users.noreply.github.com"
           if [ "${{ inputs.prueba }}" = "true" ]; then git add registros; else git add -A; fi
           git diff --cached --quiet || git commit -q -m "notas $(date -u +%Y-%m-%dT%H:%M)"
-          for i in 1 2 3; do git pull -q --rebase --autostash && git push -q && break; sleep 5; done
+          # en choques gana la versión de esta corrida (la más nueva), p. ej. contra los avances en vivo
+          for i in 1 2 3; do git pull -q --rebase --autostash -X theirs && git push -q && break; git rebase --abort 2>/dev/null; sleep 5; done
