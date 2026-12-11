@@ -1,0 +1,17 @@
+{
+  "fecha": "2026-12-11",
+  "paginas": {
+    "pagina1": {
+      "meta": 10,
+      "videos": 0,
+      "imagenes": 0,
+      "reels": 0,
+      "historias": 0,
+      "posts": 0,
+      "estado": "En espera",
+      "proximo": "2026-12-11T09:00:00-06:00",
+      "actividad": [],
+      "fallas": 0
+    }
+  }
+}
