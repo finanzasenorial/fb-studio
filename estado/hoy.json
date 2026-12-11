@@ -8,10 +8,31 @@
       "reels": 0,
       "historias": 0,
       "posts": 0,
-      "estado": "En espera",
+      "estado": "En proceso",
       "proximo": "2026-12-11T09:00:00-06:00",
-      "actividad": [],
-      "fallas": 0
+      "actividad": [
+        {
+          "tipo": "error",
+          "texto": "Fallaron 3 videos seguidos. Último error: [youtube] VAnhFGv8zL4: Inicia sesión para confirmar que no eres un bot. De est",
+          "hora": "Hoy 08:50"
+        },
+        {
+          "tipo": "descarga",
+          "texto": "Descarga iniciada",
+          "hora": "Hoy 08:50"
+        },
+        {
+          "tipo": "descarga",
+          "texto": "Descarga iniciada",
+          "hora": "Hoy 08:50"
+        },
+        {
+          "tipo": "descarga",
+          "texto": "Descarga iniciada",
+          "hora": "Hoy 08:50"
+        }
+      ],
+      "fallas": 1
     }
   }
 }

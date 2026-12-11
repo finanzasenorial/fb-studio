@@ -2,5 +2,20 @@
   "UTXjBN3mbYk": {
     "estado": "publicado",
     "fecha": "2026-12-10"
+  },
+  "UtaYpCTQUu8": {
+    "estado": "fallo",
+    "fecha": "2026-12-11",
+    "error": "[youtube] UtaYpCTQUu8: Inicia sesión para confirmar que no eres un bot. De esta forma nos ayudas a proteger nuestra comunidad"
+  },
+  "hXTEjXwQ2rM": {
+    "estado": "fallo",
+    "fecha": "2026-12-11",
+    "error": "[youtube] hXTEjXwQ2rM: Inicia sesión para confirmar que no eres un bot. De esta forma nos ayudas a proteger nuestra comunidad"
+  },
+  "VAnhFGv8zL4": {
+    "estado": "fallo",
+    "fecha": "2026-12-11",
+    "error": "[youtube] VAnhFGv8zL4: Inicia sesión para confirmar que no eres un bot. De esta forma nos ayudas a proteger nuestra comunidad"
   }
 }
