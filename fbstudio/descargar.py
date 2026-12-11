@@ -21,6 +21,7 @@ def descargar(vid: str, cookies=None, timeout=1800):
     ff_dir = str(Path(ffmpeg()).parent)
     cmd = [
         sys.executable, "-m", "yt_dlp", "--no-playlist", "--no-warnings", "--encoding", "utf-8",
+        "--extractor-args", "youtube:lang=es",
         "--ffmpeg-location", ff_dir, "-o", str(carpeta / "video.%(ext)s"),
         "--write-thumbnail", "--convert-thumbnails", "jpg",
         "--write-subs", "--write-auto-subs", "--sub-langs", "es,es-419,es-orig,en,en-orig", "--sub-format", "json3",

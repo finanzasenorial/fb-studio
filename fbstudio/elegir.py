@@ -63,7 +63,8 @@ def leer_canales(pagina: dict):
 
 def videos_de_canal(url: str, cookies=None):
     """IDs y duración de los videos del canal, del más nuevo al más viejo."""
-    cmd = [sys.executable, "-m", "yt_dlp", "--flat-playlist", "-J", "--no-warnings", "--playlist-end", "60"]
+    cmd = [sys.executable, "-m", "yt_dlp", "--flat-playlist", "-J", "--no-warnings", "--playlist-end", "60",
+           "--extractor-args", "youtube:lang=es"]
     if cookies:
         cmd += ["--cookies", str(cookies)]
     r = subprocess.run(cmd + [url], capture_output=True, timeout=300)
