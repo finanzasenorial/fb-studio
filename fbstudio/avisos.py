@@ -2,7 +2,7 @@
 
 Secreto WA_AVISOS (JSON): {"token": "...", "phone_id": "...", "destino": "52..."}.
 Los mensajes que inicia un negocio deben usar una plantilla aprobada por Meta:
-  fbstudio_aviso (es_MX, utilidad): "FB Studio · {{1}}\n\n{{2}}\n\nAviso automático de tu sistema de publicación."
+  fbstudio_aviso (es_MX, marketing): "FB Studio: {{1}}\n\n{{2}}\n\nAviso automático de tu sistema de publicación."
 Si la plantilla aún no está aprobada, se manda texto libre (solo llega si escribiste al número en las últimas 24 h).
 """
 import json
@@ -74,21 +74,54 @@ def falla(pagina, mensaje):
         escribir_json(ENVIADOS, env)
 
 
-def reporte_si_toca(hora=22):
-    """Manda el reporte del día una sola vez, en el primer turno a partir de las 22:00."""
+def _n(x):
+    return "?" if x is None else f"{x:,}".replace(",", ",")
+
+
+def reporte_si_toca(hora=22, paginas=None, toks=None):
+    """Reporte del día, una sola vez, en el primer turno a partir de las 22:00. Por cada página activa:
+    videos publicados hoy, seguidores (y cambio vs. ayer), vistas de los reels de hoy y vistas totales."""
     if ahora().hour < hora:
         return
     env = leer_json(ENVIADOS, {})
-    if env.get("reporte") == hoy_str():
+    if env.get("reporte") == hoy_str() or not _conf():
         return
-    d = leer_json(ESTADO / "hoy.json", {})
-    nombres = {p["id"]: p.get("nombre", p["id"]) for p in leer_json(ESTADO.parent / "config" / "paginas.json", [])}
-    lineas = []
-    for pid, p in (d.get("paginas") or {}).items() if d.get("fecha") == hoy_str() else []:
-        lineas.append(f"{nombres.get(pid, pid)}: {p.get('reels', 0)} reels, {p.get('historias', 0)} historias, "
-                      f"{p.get('posts', 0)} imágenes de {p.get('meta', 10)}"
-                      + (f"; {p['fallas']} fallas" if p.get("fallas") else ""))
-    texto = " | ".join(lineas) if lineas else "Hoy no se publicó nada."
+    from . import publicar
+    paginas = paginas if paginas is not None else leer_json(ESTADO.parent / "config" / "paginas.json", [])
+    toks = toks or {}
+    seg_prev = env.get("seguidores", {})
+    partes = []
+    for pg in paginas:
+        if not pg.get("activo", True) or hoy_str() < pg.get("desde", ""):
+            continue
+        pid = pg["id"]
+        tok = toks.get(pid) or {}
+        pubs = leer_json(ESTADO / pid / "publicaciones.json", [])
+        hoy = [p for p in pubs if p.get("hora", "").startswith(hoy_str())]
+        reels_hoy = [p for p in hoy if p.get("reel")]
+        seg = vistas_hoy = vistas_tot = None
+        if tok.get("token"):
+            seg = publicar.seguidores(tok["page_id"], tok["token"])
+            vistas_tot, vistas_hoy = 0, 0
+            for p in [p for p in pubs if p.get("reel")][-500:]:
+                v = publicar.vistas_video(p["reel"], tok["token"]) or 0
+                p["vistas"] = v
+                vistas_tot += v
+                if p in reels_hoy:
+                    vistas_hoy += v
+            escribir_json(ESTADO / pid / "publicaciones.json", pubs)
+        cambio = ""
+        if seg is not None and isinstance(seg_prev.get(pid), int):
+            d = seg - seg_prev[pid]
+            cambio = f" ({'+' if d >= 0 else ''}{d} hoy)"
+        if seg is not None:
+            seg_prev[pid] = seg
+        fallas = sum(len(p.get("errores") or []) for p in hoy)
+        partes.append(f"{pg.get('nombre', pid)}: {len(reels_hoy)} de {pg.get('meta', 10)} videos publicados; "
+                      f"seguidores {_n(seg)}{cambio}; vistas de los reels de hoy {_n(vistas_hoy)}; "
+                      f"vistas totales {_n(vistas_tot)}" + (f"; {fallas} fallas" if fallas else ""))
+    texto = " | ".join(partes) if partes else "Hoy no hubo páginas activas."
     if enviar(f"Reporte del {ahora().strftime('%d/%m')}", texto):
         env["reporte"] = hoy_str()
+        env["seguidores"] = seg_prev
         escribir_json(ENVIADOS, env)

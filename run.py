@@ -173,7 +173,7 @@ def tick(forzar=False, solo_preparar=False):
     cookies = cookies_file()
     now = ahora()
     for pg in paginas:
-        if not pg.get("activo", True):
+        if not pg.get("activo", True) or hoy_str() < pg.get("desde", ""):
             continue
         pid, meta = pg["id"], pg.get("meta", 10)
         tok = toks.get(pid)
@@ -227,7 +227,7 @@ def tick(forzar=False, solo_preparar=False):
                      estado="Completado" if not pend else "En proceso")
         shutil.rmtree(r["imagen"].parent, ignore_errors=True)
     estado.archivar_dia()
-    avisos.reporte_si_toca(22)
+    avisos.reporte_si_toca(22, paginas, toks)
 
 
 def prueba(destino, publicar_ya=False):

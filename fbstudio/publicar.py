@@ -114,12 +114,32 @@ def metricas(obj_id, token):
 
 
 def vistas_video(video_id, token):
-    try:
-        j = _ok(requests.get(f"{G}/{video_id}/video_insights", params={
-            "metric": "total_video_views", "access_token": token}, timeout=60))
+    """Reproducciones de un video o reel (toma la métrica más alta que Facebook entregue)."""
+    mejor = None
+    for metrica in ("total_video_views", "fb_reels_total_plays", "blue_reels_play_count"):
+        try:
+            j = _ok(requests.get(f"{G}/{video_id}/video_insights", params={
+                "metric": metrica, "access_token": token}, timeout=60))
+        except Exception:
+            continue
         for d in j.get("data", []):
-            v = d.get("values") or []
-            if v:
-                return v[0].get("value")
+            v = (d.get("values") or [{}])[0].get("value")
+            if isinstance(v, (int, float)) and (mejor is None or v > mejor):
+                mejor = int(v)
+    if mejor is None:
+        try:
+            j = _ok(requests.get(f"{G}/{video_id}", params={"fields": "views", "access_token": token}, timeout=60))
+            if isinstance(j.get("views"), int):
+                mejor = j["views"]
+        except Exception:
+            pass
+    return mejor
+
+
+def seguidores(page_id, token):
+    try:
+        j = _ok(requests.get(f"{G}/{page_id}", params={"fields": "followers_count,fan_count",
+                                                        "access_token": token}, timeout=60))
+        return j.get("followers_count") or j.get("fan_count")
     except Exception:
         return None
