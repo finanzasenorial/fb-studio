@@ -143,3 +143,12 @@ def seguidores(page_id, token):
         return j.get("followers_count") or j.get("fan_count")
     except Exception:
         return None
+
+
+def estado_video(video_id, token):
+    """'ready' | 'processing' | 'error' (o None si no se pudo consultar)."""
+    try:
+        j = _ok(requests.get(f"{G}/{video_id}", params={"fields": "status", "access_token": token}, timeout=60))
+        return (j.get("status") or {}).get("video_status")
+    except Exception:
+        return None

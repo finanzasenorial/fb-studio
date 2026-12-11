@@ -240,6 +240,27 @@ def publicar_todo(pg, tok, r, slot):
     return not errores
 
 
+def revisar_reels(pg, tok):
+    """Confirma que los reels de hoy terminaron de procesarse en Facebook; si alguno falló, avisa."""
+    if not tok:
+        return
+    pid = pg["id"]
+    pubs_p = ESTADO / pid / "publicaciones.json"
+    pubs = leer_json(pubs_p, [])
+    cambio = False
+    for p in pubs:
+        if not p.get("reel") or p.get("reel_estado") in ("ready", "error") or not p.get("hora", "").startswith(hoy_str()):
+            continue
+        st = publicar.estado_video(p["reel"], tok["token"])
+        if st in ("ready", "error"):
+            p["reel_estado"] = st
+            cambio = True
+            if st == "error":
+                avisos.falla(pid, f"Facebook no pudo procesar el reel de las {p['hora'][11:16]} («{p.get('titulo', '')}»)")
+    if cambio:
+        escribir_json(pubs_p, pubs)
+
+
 def recorrer_horarios(plan, publicado):
     """Un retraso no es error: la siguiente publicación va 1 h después de la hora real, y las demás se recorren
     conservando su separación (mínimo 40 min). Lo que ya no cabe antes de las 23:30 se omite sin aviso."""
@@ -296,6 +317,10 @@ def tick(forzar=False, solo_preparar=False):
             tareas_del_dia(pg, tok, cookies)
         except Exception as e:
             estado.alerta(pid, f"Error en tareas del día: {e}")
+        try:
+            revisar_reels(pg, tok)
+        except Exception as e:
+            log(f"! revisar reels: {e}")
         plan = horario.plan_del_dia(pid, hoy_str(), meta)
         pend = [s for s in plan["slots"] if s["estado"] == "pendiente"]
         hechos = sum(1 for s in plan["slots"] if s["estado"] in ("publicado", "parcial"))
