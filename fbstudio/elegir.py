@@ -68,6 +68,8 @@ def videos_de_canal(url: str, cookies=None):
         cmd += ["--cookies", str(cookies)]
     r = subprocess.run(cmd + [url], capture_output=True, timeout=300)
     if r.returncode != 0:
+        err = r.stderr.decode("utf-8", "replace").strip().splitlines()
+        print(f"  ! no se pudo listar {url}: {(err[-1] if err else r.returncode)}"[:400], flush=True)
         return []
     data = json.loads(r.stdout.decode("utf-8", "replace") or "{}")
     out = []
@@ -84,9 +86,13 @@ def catalogo(pagina: dict, cookies=None, forzar=False):
     if not forzar and cat.get("fecha") == hoy_str() and cat.get("canales"):
         return cat
     canales = leer_canales(pagina)
+    print(f"  canales en la hoja: {len(canales)}", flush=True)
     for c in canales:
         c["videos"] = videos_de_canal(c["url"], cookies)
+        print(f"  {c['nombre']}: {len(c['videos'])} videos", flush=True)
     cat = {"fecha": hoy_str(), "canales": canales}
+    if not any(c["videos"] for c in canales):
+        raise RuntimeError("No se pudo listar ningún canal de YouTube (revisar cookies o bloqueo)")
     escribir_json(p, cat)
     return cat
 
