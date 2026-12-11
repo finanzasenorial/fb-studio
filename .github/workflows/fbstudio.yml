@@ -72,6 +72,7 @@ jobs:
           ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
           FB_TOKENS: ${{ secrets.FB_TOKENS }}
           WA_AVISOS: ${{ secrets.WA_AVISOS }}
+          TG_AVISOS: ${{ secrets.TG_AVISOS }}
           GITHUB_TOKEN: ${{ github.token }}
           FBS_TRABAJO: ${{ runner.temp }}/trabajo
         run: |

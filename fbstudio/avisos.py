@@ -41,7 +41,28 @@ FALLAS_TURNO = []   # errores reales de este turno (si hay, la corrida termina e
 def enviar(titulo, texto):
     """Manda el aviso por WhatsApp; si WhatsApp no está conectado o falla, lo manda por GitHub
     (abre un aviso en el repositorio y GitHub lo envía por correo al dueño). Nunca lanza excepciones."""
-    return _whatsapp(titulo, texto) or _github(titulo, texto)
+    return _telegram(titulo, texto) or _whatsapp(titulo, texto) or _github(titulo, texto)
+
+
+def _telegram(titulo, texto):
+    """Secreto TG_AVISOS (JSON): {"token": "<bot token>", "chat_id": "<tu chat>"}."""
+    try:
+        c = json.loads(os.environ.get("TG_AVISOS", "").strip().lstrip("\ufeff") or "{}")
+    except Exception:
+        return False
+    if not (c.get("token") and c.get("chat_id")):
+        return False
+    if os.environ.get("GITHUB_ACTIONS"):
+        enmascarar(c["token"])
+    try:
+        r = requests.post(f"https://api.telegram.org/bot{c['token']}/sendMessage", timeout=60,
+                          json={"chat_id": c["chat_id"], "text": f"FB Studio · {titulo}\n\n{texto}"[:4000]})
+        if not r.ok:
+            print(f"! aviso de Telegram no enviado ({r.status_code})", flush=True)
+        return r.ok
+    except Exception:
+        print("! aviso de Telegram no enviado (sin conexión)", flush=True)
+        return False
 
 
 def _github(titulo, texto):
