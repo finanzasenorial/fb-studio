@@ -33,6 +33,10 @@ jobs:
           python-version: "3.12"
           cache: pip
 
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
       - name: Herramientas
         run: |
           sudo apt-get update -qq
