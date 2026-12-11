@@ -95,6 +95,15 @@ def tareas_del_dia(pg, tok, cookies):
     escribir_json(marca, {"fecha": hoy_str()})
 
 
+BLOQUEO = ("confirm you", "sign in", "not a bot", "inicia sesión", "iniciar sesión", "no eres un bot",
+           "confirma que no", "cookies are no longer valid", "las cookies")
+
+
+def es_bloqueo(msg):
+    m = (msg or "").lower()
+    return any(b in m for b in BLOQUEO)
+
+
 def preparar(pg, cookies):
     pid = pg["id"]
     excluir = set()
@@ -111,8 +120,8 @@ def preparar(pg, cookies):
         except ErrorDescarga as e:
             ultimo = str(e)
             log(f"[{pid}] falló la descarga: {e}")
-            bloqueo = "confirm you" in ultimo.lower() or "sign in" in ultimo.lower()
-            elegir.marcar_usado(pid, v["id"], "fallo", {"error": ultimo[:200]})
+            bloqueo = es_bloqueo(ultimo)
+            elegir.anotar_fallo(pid, v["id"], ultimo)   # solo se anota: el video NO se descarta
             if bloqueo:
                 raise RuntimeError("YouTube bloqueó la descarga (pide iniciar sesión): hay que renovar las cookies")
             continue
@@ -289,6 +298,9 @@ if __name__ == "__main__":
             prueba(a.prueba, publicar_ya=a.publicar, pagina=a.pagina)
         else:
             tick(forzar=a.forzar, solo_preparar=a.solo_preparar)
+            if avisos.FALLAS_TURNO:   # error real: la corrida queda en rojo (GitHub también avisa por correo)
+                log(f"! {len(avisos.FALLAS_TURNO)} error(es) en este turno")
+                raise SystemExit(1)
     except SystemExit as e:
         if e.code not in (None, 0, 1):
             avisos.enviar("Falla en la nube", str(e.code))

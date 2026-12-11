@@ -35,8 +35,34 @@ def _limpio(t, n):
     return re.sub(r"EAA[A-Za-z0-9]{20,}", "[clave oculta]", t)[:n]
 
 
+FALLAS_TURNO = []   # errores reales de este turno (si hay, la corrida termina en rojo y GitHub manda correo)
+
+
 def enviar(titulo, texto):
-    """Devuelve True si Meta aceptó el mensaje. Nunca lanza excepciones (un aviso no debe tumbar el turno)."""
+    """Manda el aviso por WhatsApp; si WhatsApp no está conectado o falla, lo manda por GitHub
+    (abre un aviso en el repositorio y GitHub lo envía por correo al dueño). Nunca lanza excepciones."""
+    return _whatsapp(titulo, texto) or _github(titulo, texto)
+
+
+def _github(titulo, texto):
+    tok, repo = os.environ.get("GITHUB_TOKEN"), os.environ.get("GITHUB_REPOSITORY")
+    if not tok or not repo:
+        return False
+    dueno = os.environ.get("GITHUB_REPOSITORY_OWNER", "")
+    try:
+        r = requests.post(f"https://api.github.com/repos/{repo}/issues", timeout=60,
+                          headers={"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"},
+                          json={"title": _limpio(f"FB Studio · {titulo} ({ahora().strftime('%d/%m %H:%M')})", 200),
+                                "body": _limpio(texto, 6000).replace(" · ", "\n") + (f"\n\n@{dueno}" if dueno else "")})
+        if not r.ok:
+            print(f"! aviso por GitHub no enviado: {_limpio(r.text, 300)}", flush=True)
+        return r.ok
+    except Exception as e:
+        print(f"! aviso por GitHub no enviado: {_limpio(e, 200)}", flush=True)
+        return False
+
+
+def _whatsapp(titulo, texto):
     c = _conf()
     if not c:
         return False
@@ -64,6 +90,7 @@ def enviar(titulo, texto):
 
 def falla(pagina, mensaje):
     """Aviso instantáneo de una falla (sin repetir el mismo mensaje más de una vez por día)."""
+    FALLAS_TURNO.append(mensaje)
     env = leer_json(ENVIADOS, {})
     clave = f"{hoy_str()}|{pagina}|{mensaje[:80]}"
     if clave in env.get("fallas", []):

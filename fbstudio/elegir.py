@@ -99,8 +99,18 @@ def catalogo(pagina: dict, cookies=None, forzar=False):
 
 
 def usados(pagina_id: str):
+    """Videos que ya no se deben volver a elegir: solo los publicados (o publicados en parte)."""
     d = leer_json(ESTADO / pagina_id / "usados.json", {})
-    return d
+    return {k: v for k, v in d.items() if v.get("estado") in ("publicado", "parcial")}
+
+
+def anotar_fallo(pagina_id: str, vid: str, error: str):
+    """Registro informativo de descargas fallidas. No descarta el video: se reintenta en otra ocasión."""
+    p = ESTADO / pagina_id / "fallidos.json"
+    d = leer_json(p, {})
+    x = d.setdefault(vid, {"veces": 0})
+    x.update(veces=x["veces"] + 1, ultima=hoy_str(), error=str(error)[:200])
+    escribir_json(p, d)
 
 
 def marcar_usado(pagina_id: str, vid: str, estado: str, extra=None):

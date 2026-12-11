@@ -28,6 +28,7 @@ concurrency:
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
   tick:
@@ -58,6 +59,7 @@ jobs:
           YT_COOKIES: ${{ secrets.YT_COOKIES }}
           FB_TOKENS: ${{ secrets.FB_TOKENS }}
           WA_AVISOS: ${{ secrets.WA_AVISOS }}
+          GITHUB_TOKEN: ${{ github.token }}
           FBS_TRABAJO: ${{ runner.temp }}/trabajo
         run: |
           if [ "${{ inputs.publicar_prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba" --publicar --pagina "${{ inputs.pagina }}"
