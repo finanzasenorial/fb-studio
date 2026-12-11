@@ -13,6 +13,16 @@
       "actividad": [
         {
           "tipo": "error",
+          "texto": "YouTube bloqueó la descarga (pide iniciar sesión): hay que renovar las cookies",
+          "hora": "Hoy 10:30"
+        },
+        {
+          "tipo": "descarga",
+          "texto": "Descarga iniciada",
+          "hora": "Hoy 10:30"
+        },
+        {
+          "tipo": "error",
           "texto": "Fallaron 3 videos seguidos. Último error: [youtube] VAnhFGv8zL4: Inicia sesión para confirmar que no eres un bot. De est",
           "hora": "Hoy 08:50"
         },
@@ -32,7 +42,7 @@
           "hora": "Hoy 08:50"
         }
       ],
-      "fallas": 1
+      "fallas": 2
     }
   }
 }
