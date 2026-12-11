@@ -68,6 +68,8 @@ jobs:
         env:
           YT_COOKIES_RESPALDO: ${{ secrets.YT_COOKIES }}
           COOKIES_KEY: ${{ secrets.COOKIES_KEY }}
+          ORACLE_KEY: ${{ secrets.ORACLE_KEY }}
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
           FB_TOKENS: ${{ secrets.FB_TOKENS }}
           WA_AVISOS: ${{ secrets.WA_AVISOS }}
           GITHUB_TOKEN: ${{ github.token }}

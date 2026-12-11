@@ -78,6 +78,43 @@ def cookies_file():
     return p
 
 
+def cookies_nuevas(actuales):
+    """Pide a Oracle cookies recién sacadas de Chrome justo antes de descargar.
+    Si Oracle no responde, sigue con las que ya había."""
+    clave, host, llave = (os.environ.get(k, "") for k in ("ORACLE_KEY", "ORACLE_HOST", "COOKIES_KEY"))
+    if not (clave.strip() and host.strip() and llave):
+        return actuales
+    import base64, subprocess
+    kf = TRABAJO / "oracle_key"
+    kf.parent.mkdir(parents=True, exist_ok=True)
+    kf.write_text(clave.replace("\r\n", "\n").strip() + "\n", encoding="utf-8", newline="\n")
+    kf.chmod(0o600)
+    t0 = time.time()
+    try:
+        p = subprocess.run(["ssh", "-i", str(kf), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
+                            "-o", "ConnectTimeout=20", f"ubuntu@{host.strip()}"],
+                           capture_output=True, text=True, timeout=900)
+        salida = p.stdout.strip()
+        if p.returncode != 0 or not salida or salida == "SIN_SESION":
+            if salida == "SIN_SESION":
+                avisos.falla("oracle", "La cuenta de YouTube en Oracle perdió la sesión: hay que volver a iniciar sesión en la pantalla de Oracle")
+            log(f"! cookies nuevas de Oracle: no se pudieron ({p.returncode} {salida[:40]}); sigo con las anteriores")
+            return actuales
+        txt = subprocess.run(["openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-pass", "env:COOKIES_KEY"],
+                             input=base64.b64decode(salida), capture_output=True, timeout=60).stdout.decode("utf-8", "ignore")
+        if not txt.strip():
+            log("! cookies nuevas de Oracle: no se pudieron descifrar; sigo con las anteriores")
+            return actuales
+        os.environ["YT_COOKIES"] = txt
+        log(f"cookies nuevas de Oracle ({round(time.time() - t0)} s)")
+        return cookies_file() or actuales
+    except Exception as e:
+        log(f"! cookies nuevas de Oracle: {e}; sigo con las anteriores")
+        return actuales
+    finally:
+        kf.unlink(missing_ok=True)
+
+
 def tokens():
     try:
         crudo = os.environ.get("FB_TOKENS", "").strip().lstrip("\ufeff")
@@ -130,6 +167,7 @@ def preparar(pg, cookies):
     pid = pg["id"]
     excluir = set()
     ultimo = ""
+    cookies = cookies_nuevas(cookies)   # cookies recién sacadas antes de cada descarga
     for intento in range(INTENTOS):
         v = elegir.siguiente(pg, cookies, excluir)
         if not v:
