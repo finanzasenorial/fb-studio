@@ -28,3 +28,10 @@ Este proyecto publica en tus páginas de Facebook, todos los días, sin que tu P
 - `estado/alertas.json`: las fallas, para que Muse avise.
 - `estado/<página>/`: el plan de horarios, los videos usados, las publicaciones y lo que el sistema aprendió.
 - `muse/worker.js`: el conector MCP para Muse (Cloudflare Worker).
+
+## Desarrollo
+
+- Código en `fbstudio/` (descarga, edición, control de calidad, publicación, analítica) y `run.py` (orquestador).
+- Pruebas automáticas en `tests/` con `pytest`; corren en GitHub en cada cambio y cada semana (flujo **Pruebas**).
+- Para correrlas en local: `pip install -r requirements.txt pytest` y luego `python -m pytest -q`.
+- Los cambios se anotan en `CHANGELOG.md`.
