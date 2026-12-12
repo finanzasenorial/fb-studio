@@ -54,15 +54,19 @@ def _telegram(titulo, texto):
         return False
     if os.environ.get("GITHUB_ACTIONS"):
         enmascarar(c["token"])
-    try:
-        r = requests.post(f"https://api.telegram.org/bot{c['token']}/sendMessage", timeout=60,
-                          json={"chat_id": c["chat_id"], "text": f"FB Studio · {titulo}\n\n{texto}"[:4000]})
-        if not r.ok:
+    # Grupo de avisos: lo detecta Oracle cuando agregan al bot a un grupo (estado/telegram_grupo.json).
+    # Si el grupo falla, se manda al chat privado de siempre.
+    grupo = leer_json(ESTADO / "telegram_grupo.json", {}).get("chat_id")
+    for destino in ([grupo] if grupo else []) + [c["chat_id"]]:
+        try:
+            r = requests.post(f"https://api.telegram.org/bot{c['token']}/sendMessage", timeout=60,
+                              json={"chat_id": destino, "text": f"FB Studio · {titulo}\n\n{texto}"[:4000]})
+            if r.ok:
+                return True
             print(f"! aviso de Telegram no enviado ({r.status_code})", flush=True)
-        return r.ok
-    except Exception:
-        print("! aviso de Telegram no enviado (sin conexión)", flush=True)
-        return False
+        except Exception:
+            print("! aviso de Telegram no enviado (sin conexión)", flush=True)
+    return False
 
 
 def _github(titulo, texto):
