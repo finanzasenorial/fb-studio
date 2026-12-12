@@ -120,9 +120,11 @@ export default {
       // registro mínimo para diagnosticar conexiones (sin guardar valores de claves)
       const reg = (await env.AVISOS.get("intentos", "json")) || [];
       reg.unshift({ fecha: new Date().toISOString(), metodo: req.method, ruta: url.pathname.replace(/[a-f0-9]{24,}/g, "<x>"),
-                    cabeceras: [...req.headers.keys()].filter((k) => !k.startsWith("cf-")), auth: auth ? auth.length : 0 });
+                    cabeceras: [...req.headers.keys()].filter((k) => !k.startsWith("cf-")), auth: auth ? auth.length : 0,
+                    agente: (req.headers.get("user-agent") || "").slice(0, 80), query: [...url.searchParams.keys()] });
       await env.AVISOS.put("intentos", JSON.stringify(reg.slice(0, 30)));
-      return new Response(JSON.stringify({ error: "No autorizado" }), { status: 401, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify({ error: "No autorizado" }), { status: 401, headers: {
+        "content-type": "application/json", "www-authenticate": 'Bearer realm="fb-studio"' } });
     }
     if (req.method === "GET") return new Response("Método no permitido", { status: 405 });
     if (req.method !== "POST") return new Response(null, { status: 204 });
