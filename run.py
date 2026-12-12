@@ -114,6 +114,23 @@ def oracle_host():
     return ip or os.environ.get("ORACLE_HOST", "").strip()
 
 
+def revivir_oracle():
+    """Oracle no contesta: se enciende o reinicia sola por la API de Oracle (máximo una vez cada 30 min)."""
+    from fbstudio import oracle
+    marca = ESTADO / "oracle_revivir.json"
+    ult = leer_json(marca, {}).get("t", 0)
+    hecho = None
+    if time.time() - ult > 1800:
+        try:
+            hecho = oracle.revivir()
+        except Exception as e:
+            log(f"! revivir Oracle: {e}")
+        if hecho:
+            escribir_json(marca, {"t": time.time(), "accion": hecho})
+    extra = f" Ya {hecho} automáticamente; vuelve en unos minutos." if hecho else " Sigo con las últimas cookies mientras vuelve."
+    avisos.falla("oracle", "Oracle no respondía. Trabajando para reanudarlo:" + extra)
+
+
 def cookies_nuevas(actuales):
     """Pide a Oracle cookies recién sacadas de Chrome justo antes de descargar.
     Si Oracle no responde, sigue con las que ya había."""
@@ -133,8 +150,7 @@ def cookies_nuevas(actuales):
                            capture_output=True, text=True, timeout=900)
         salida = p.stdout.strip()
         if p.returncode == 255:   # no se pudo conectar: Oracle apagado o sin red
-            avisos.falla("oracle", "Oracle no responde. Trabajando para reanudarlo: sigo con las últimas cookies "
-                                   "y descargo directo mientras vuelve")
+            revivir_oracle()
         if p.returncode != 0 or not salida or salida == "SIN_SESION":
             if salida == "SIN_SESION":
                 avisos.falla("oracle", "La cuenta de YouTube en Oracle perdió la sesión: hay que volver a iniciar sesión en la pantalla de Oracle")
@@ -155,6 +171,36 @@ def cookies_nuevas(actuales):
         kf.unlink(missing_ok=True)
 
 
+def claves_de_sistema(toks):
+    """Con la clave del usuario del sistema (FB_SISTEMA, no caduca ni depende de la contraseña del dueño)
+    se piden en cada corrida las claves frescas de cada página. Si falla, se usan las de FB_TOKENS."""
+    sis = os.environ.get("FB_SISTEMA", "").strip()
+    if not sis:
+        return toks
+    import requests
+    if os.environ.get("GITHUB_ACTIONS"):
+        enmascarar(sis)
+    try:
+        j = requests.get("https://graph.facebook.com/v24.0/me/accounts", timeout=60,
+                         params={"fields": "id,name,access_token", "limit": 100, "access_token": sis}).json()
+        if "error" in j:
+            raise RuntimeError(j["error"].get("message", "error"))
+        por_id = {p["id"]: p for p in j.get("data", [])}
+    except Exception as e:
+        avisos.falla("facebook", f"La clave de sistema de Facebook no funcionó ({str(e)[:120]}); uso la clave de respaldo")
+        return toks
+    nuevas = dict(toks)
+    for pid, v in toks.items():
+        p = por_id.get(str(v.get("page_id")))
+        if p:
+            nuevas[pid] = {**v, "token": p["access_token"], "nombre": p.get("name", v.get("nombre"))}
+            if os.environ.get("GITHUB_ACTIONS"):
+                enmascarar(p["access_token"])
+        else:
+            avisos.falla("facebook", f"La clave de sistema no tiene acceso a la página de {pid}; uso la clave de respaldo")
+    return nuevas
+
+
 def tokens():
     try:
         crudo = os.environ.get("FB_TOKENS", "").strip().lstrip("\ufeff")
@@ -165,6 +211,7 @@ def tokens():
         for v in toks.values():
             if os.environ.get("GITHUB_ACTIONS") and v.get("token"):
                 enmascarar(v['token'])
+        toks = claves_de_sistema(toks)
         log(f"claves de Facebook: {', '.join(toks)}")
         return toks
     except Exception as e:

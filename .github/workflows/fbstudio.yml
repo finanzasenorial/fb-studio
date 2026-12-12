@@ -71,7 +71,9 @@ jobs:
           ORACLE_KEY: ${{ secrets.ORACLE_KEY }}
           ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
           ORACLE_TUNEL_KEY: ${{ secrets.ORACLE_TUNEL_KEY }}
+          OCI_REINICIO: ${{ secrets.OCI_REINICIO }}
           FB_TOKENS: ${{ secrets.FB_TOKENS }}
+          FB_SISTEMA: ${{ secrets.FB_SISTEMA }}
           WA_AVISOS: ${{ secrets.WA_AVISOS }}
           TG_AVISOS: ${{ secrets.TG_AVISOS }}
           GITHUB_TOKEN: ${{ github.token }}
