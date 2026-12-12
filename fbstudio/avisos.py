@@ -122,6 +122,20 @@ def falla(pagina, mensaje):
         escribir_json(ENVIADOS, env)
 
 
+def _estado_sistema():
+    """Una línea con el estado de las cuentas de YouTube de Oracle para el reporte diario."""
+    e = leer_json(ESTADO / "yt_cookies_estado.json", {})
+    if not e:
+        return ""
+    if not e.get("ok"):
+        return "\n\n❌ Oracle: ninguna cuenta de YouTube tiene sesión"
+    t = "" if e.get("cuenta", "principal") == "principal" else f"\n🔁 Descargando con la cuenta de {e['cuenta']}"
+    if "respaldo_listo" in e:
+        t += ("\n🟢 Cuenta de Google de respaldo: lista" if e["respaldo_listo"]
+              else "\n🔴 Sin cuenta de Google de respaldo disponible: crea otra")
+    return "\n" + t if t else ""
+
+
 def _n(x):
     return "?" if x is None else f"{x:,}".replace(",", ",")
 
@@ -175,6 +189,7 @@ def reporte_si_toca(hora=22, paginas=None, toks=None):
                        + (f"\n⚠️ Fallas: {fallas}" if fallas else "\n✅ Sin fallas")))
     if not partes:
         partes = [("FB Studio", "Hoy no hubo páginas activas.")]
+    partes[-1] = (partes[-1][0], partes[-1][1] + _estado_sistema())
     enviados = [enviar(f"Reporte del {ahora().strftime('%d/%m')} · {nom}", txt) for nom, txt in partes]
     if any(enviados):
         env["reporte"] = hoy_str()
