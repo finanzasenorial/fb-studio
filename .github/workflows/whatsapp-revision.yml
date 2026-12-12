@@ -24,8 +24,12 @@ jobs:
                   return {"error": json.load(e).get("error", {}).get("message", str(e))}
           d = g("debug_token?input_token=" + t)
           print("permisos:", [p for p in d.get("data", {}).get("scopes", []) if "whatsapp" in p], d.get("error", ""))
-          waba = "2612311349250070"
-          print("cuenta:", g(f"{waba}?fields=name,account_review_status"))
+          print("granular:", [(x["scope"], x.get("target_ids")) for x in d.get("data", {}).get("granular_scopes", []) if "whatsapp" in x["scope"]])
+          print("propias:", g("1230752174984453/owned_whatsapp_business_accounts?fields=id,name"))
+          print("clientes:", g("1230752174984453/client_whatsapp_business_accounts?fields=id,name"))
+          ids = [x.get("target_ids") for x in d.get("data", {}).get("granular_scopes", []) if x["scope"] == "whatsapp_business_management"]
+          waba = (ids[0] or ["2612311349250070"])[0] if ids and ids[0] else "2612311349250070"
+          print("cuenta:", g(f"{waba}?fields=name"))
           print("números:", json.dumps(g(f"{waba}/phone_numbers?fields=display_phone_number,status,code_verification_status,platform_type,quality_rating,name_status"), ensure_ascii=False))
           print("plantillas:", json.dumps(g(f"{waba}/message_templates?fields=name,status,category,language"), ensure_ascii=False))
           PY
