@@ -1,5 +1,6 @@
 """Descarga un video de YouTube con miniatura, subtítulos y tramos de SponsorBlock."""
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -35,6 +36,8 @@ def descargar(vid: str, cookies=None, timeout=1800):
     ]
     if cookies:
         cmd += ["--cookies", str(cookies)]
+    if os.environ.get("YT_PROXY"):
+        cmd += ["--proxy", os.environ["YT_PROXY"]]
     r = subprocess.run(cmd + [url], capture_output=True, timeout=timeout)
     out = r.stdout.decode("utf-8", "replace").splitlines()
     video, sb, info = None, [], {}

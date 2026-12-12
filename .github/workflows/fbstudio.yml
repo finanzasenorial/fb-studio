@@ -70,6 +70,7 @@ jobs:
           COOKIES_KEY: ${{ secrets.COOKIES_KEY }}
           ORACLE_KEY: ${{ secrets.ORACLE_KEY }}
           ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_TUNEL_KEY: ${{ secrets.ORACLE_TUNEL_KEY }}
           FB_TOKENS: ${{ secrets.FB_TOKENS }}
           WA_AVISOS: ${{ secrets.WA_AVISOS }}
           TG_AVISOS: ${{ secrets.TG_AVISOS }}

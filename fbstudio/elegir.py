@@ -6,6 +6,7 @@ de cada canal se toma el video más reciente que dure 46:59 o menos y que no se 
 import csv
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -67,6 +68,8 @@ def videos_de_canal(url: str, cookies=None):
            "--extractor-args", "youtube:lang=es"]
     if cookies:
         cmd += ["--cookies", str(cookies)]
+    if os.environ.get("YT_PROXY"):
+        cmd += ["--proxy", os.environ["YT_PROXY"]]
     r = subprocess.run(cmd + [url], capture_output=True, timeout=300)
     if r.returncode != 0:
         err = r.stderr.decode("utf-8", "replace").strip().splitlines()

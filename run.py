@@ -78,11 +78,48 @@ def cookies_file():
     return p
 
 
+def abrir_tunel():
+    """Las consultas y descargas de YouTube salen por la IP de Oracle (la misma de la sesión de las cookies).
+    Si el túnel no abre, se descarga directo como antes."""
+    clave, host = os.environ.get("ORACLE_TUNEL_KEY", ""), oracle_host()
+    if not (clave.strip() and host):
+        return
+    import atexit, socket, subprocess
+    kf = TRABAJO / "oracle_tunel"
+    kf.parent.mkdir(parents=True, exist_ok=True)
+    kf.write_text(clave.replace("\r\n", "\n").strip() + "\n", encoding="utf-8", newline="\n")
+    kf.chmod(0o600)
+    p = subprocess.Popen(["ssh", "-i", str(kf), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
+                          "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30", "-o", "ConnectTimeout=20",
+                          "-N", "-D", "127.0.0.1:1080", f"ubuntu@{host}"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    atexit.register(p.terminate)
+    for _ in range(30):
+        try:
+            socket.create_connection(("127.0.0.1", 1080), timeout=1).close()
+            os.environ["YT_PROXY"] = "socks5://127.0.0.1:1080"
+            log("descargas: por la IP de Oracle")
+            return
+        except OSError:
+            if p.poll() is not None:
+                break
+            time.sleep(1)
+    log("! túnel a Oracle no abrió: descargas directas")
+
+
+def oracle_host():
+    """IP actual de Oracle: la que Oracle reporta en las notas (se actualiza sola) o la del secreto."""
+    f = ESTADO / "oracle_ip.txt"
+    ip = f.read_text(encoding="utf-8").strip() if f.exists() else ""
+    return ip or os.environ.get("ORACLE_HOST", "").strip()
+
+
 def cookies_nuevas(actuales):
     """Pide a Oracle cookies recién sacadas de Chrome justo antes de descargar.
     Si Oracle no responde, sigue con las que ya había."""
-    clave, host, llave = (os.environ.get(k, "") for k in ("ORACLE_KEY", "ORACLE_HOST", "COOKIES_KEY"))
-    if not (clave.strip() and host.strip() and llave):
+    clave, llave = os.environ.get("ORACLE_KEY", ""), os.environ.get("COOKIES_KEY", "")
+    host = oracle_host()
+    if not (clave.strip() and host and llave):
         return actuales
     import base64, subprocess
     kf = TRABAJO / "oracle_key"
@@ -92,9 +129,12 @@ def cookies_nuevas(actuales):
     t0 = time.time()
     try:
         p = subprocess.run(["ssh", "-i", str(kf), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
-                            "-o", "ConnectTimeout=20", f"ubuntu@{host.strip()}"],
+                            "-o", "ConnectTimeout=20", f"ubuntu@{host}"],
                            capture_output=True, text=True, timeout=900)
         salida = p.stdout.strip()
+        if p.returncode == 255:   # no se pudo conectar: Oracle apagado o sin red
+            avisos.falla("oracle", "Oracle no responde. Trabajando para reanudarlo: sigo con las últimas cookies "
+                                   "y descargo directo mientras vuelve")
         if p.returncode != 0 or not salida or salida == "SIN_SESION":
             if salida == "SIN_SESION":
                 avisos.falla("oracle", "La cuenta de YouTube en Oracle perdió la sesión: hay que volver a iniciar sesión en la pantalla de Oracle")
@@ -167,6 +207,8 @@ def preparar(pg, cookies):
     pid = pg["id"]
     excluir = set()
     ultimo = ""
+    if not os.environ.get("YT_PROXY"):
+        abrir_tunel()
     cookies = cookies_nuevas(cookies)   # cookies recién sacadas antes de cada descarga
     for intento in range(INTENTOS):
         v = elegir.siguiente(pg, cookies, excluir)
