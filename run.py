@@ -81,29 +81,31 @@ def cookies_file():
 def abrir_tunel():
     """Las consultas y descargas de YouTube salen por la IP de Oracle (la misma de la sesión de las cookies).
     Si el túnel no abre, se descarga directo como antes."""
-    clave, host = os.environ.get("ORACLE_TUNEL_KEY", ""), oracle_host()
-    if not (clave.strip() and host):
+    clave, hosts = os.environ.get("ORACLE_TUNEL_KEY", ""), oracle_hosts()
+    if not (clave.strip() and hosts):
         return
     import atexit, socket, subprocess
     kf = TRABAJO / "oracle_tunel"
     kf.parent.mkdir(parents=True, exist_ok=True)
     kf.write_text(clave.replace("\r\n", "\n").strip() + "\n", encoding="utf-8", newline="\n")
     kf.chmod(0o600)
-    p = subprocess.Popen(["ssh", "-i", str(kf), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
-                          "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30", "-o", "ConnectTimeout=20",
-                          "-N", "-D", "127.0.0.1:1080", f"ubuntu@{host}"],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    atexit.register(p.terminate)
-    for _ in range(30):
-        try:
-            socket.create_connection(("127.0.0.1", 1080), timeout=1).close()
-            os.environ["YT_PROXY"] = "socks5://127.0.0.1:1080"
-            log("descargas: por la IP de Oracle")
-            return
-        except OSError:
-            if p.poll() is not None:
-                break
-            time.sleep(1)
+    for n, host in enumerate(hosts):
+        p = subprocess.Popen(["ssh", "-i", str(kf), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
+                              "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30", "-o", "ConnectTimeout=20",
+                              "-N", "-D", "127.0.0.1:1080", f"ubuntu@{host}"],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        atexit.register(p.terminate)
+        for _ in range(30):
+            try:
+                socket.create_connection(("127.0.0.1", 1080), timeout=1).close()
+                os.environ["YT_PROXY"] = "socks5://127.0.0.1:1080"
+                log("descargas: por la IP de Oracle" + (" (reserva)" if n else ""))
+                return
+            except OSError:
+                if p.poll() is not None:
+                    break
+                time.sleep(1)
+        p.terminate()
     log("! túnel a Oracle no abrió: descargas directas")
 
 
@@ -114,7 +116,14 @@ def oracle_host():
     return ip or os.environ.get("ORACLE_HOST", "").strip()
 
 
-def revivir_oracle():
+def oracle_hosts():
+    """Oracle principal y, detrás, la computadora de reserva (reporta su IP en oracle_ip_2.txt)."""
+    f = ESTADO / "oracle_ip_2.txt"
+    reserva = f.read_text(encoding="utf-8").strip() if f.exists() else ""
+    return [h for h in (oracle_host(), reserva) if h]
+
+
+def revivir_oracle(reserva_ok=False):
     """Oracle no contesta: se enciende o reinicia sola por la API de Oracle (máximo una vez cada 30 min)."""
     from fbstudio import oracle
     marca = ESTADO / "oracle_revivir.json"
@@ -127,7 +136,9 @@ def revivir_oracle():
             log(f"! revivir Oracle: {e}")
         if hecho:
             escribir_json(marca, {"t": time.time(), "accion": hecho})
-    extra = f" Ya {hecho} automáticamente; vuelve en unos minutos." if hecho else " Sigo con las últimas cookies mientras vuelve."
+    extra = f" Ya {hecho} automáticamente; vuelve en unos minutos." if hecho else ""
+    extra += (" Mientras, la computadora de reserva tomó el control y las publicaciones siguen normales." if reserva_ok
+              else " Sigo con las últimas cookies mientras vuelve.")
     avisos.falla("oracle", "Oracle no respondía. Trabajando para reanudarlo:" + extra)
 
 
@@ -135,8 +146,8 @@ def cookies_nuevas(actuales):
     """Pide a Oracle cookies recién sacadas de Chrome justo antes de descargar.
     Si Oracle no responde, sigue con las que ya había."""
     clave, llave = os.environ.get("ORACLE_KEY", ""), os.environ.get("COOKIES_KEY", "")
-    host = oracle_host()
-    if not (clave.strip() and host and llave):
+    hosts = oracle_hosts()
+    if not (clave.strip() and hosts and llave):
         return actuales
     import base64, subprocess
     kf = TRABAJO / "oracle_key"
@@ -145,16 +156,26 @@ def cookies_nuevas(actuales):
     kf.chmod(0o600)
     t0 = time.time()
     try:
-        p = subprocess.run(["ssh", "-i", str(kf), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
-                            "-o", "ConnectTimeout=20", f"ubuntu@{host}"],
-                           capture_output=True, text=True, timeout=900)
-        salida = p.stdout.strip()
-        if p.returncode == 255:   # no se pudo conectar: Oracle apagado o sin red
-            revivir_oracle()
-        if p.returncode != 0 or not salida or salida == "SIN_SESION":
-            if salida == "SIN_SESION":
-                avisos.falla("oracle", "La cuenta de YouTube en Oracle perdió la sesión: hay que volver a iniciar sesión en la pantalla de Oracle")
-            log(f"! cookies nuevas de Oracle: no se pudieron ({p.returncode} {salida[:40]}); sigo con las anteriores")
+        caido, sin_sesion, salida, desde = False, False, "", ""
+        for n, host in enumerate(hosts):
+            p = subprocess.run(["ssh", "-i", str(kf), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
+                                "-o", "ConnectTimeout=20", f"ubuntu@{host}"],
+                               capture_output=True, text=True, timeout=900)
+            salida = p.stdout.strip()
+            if p.returncode == 0 and salida and salida != "SIN_SESION":
+                desde = " (reserva)" if n else ""
+                break
+            if n == 0:
+                caido = p.returncode == 255     # no se pudo conectar: Oracle apagado o sin red
+                sin_sesion = salida == "SIN_SESION"
+            log(f"! cookies de Oracle{' (reserva)' if n else ''}: no se pudieron ({p.returncode} {salida[:40]})")
+            salida = ""
+        if caido:
+            revivir_oracle(reserva_ok=bool(salida))
+        if sin_sesion and not salida:
+            avisos.falla("oracle", "Ninguna cuenta de YouTube en Oracle tiene sesión: hay que volver a iniciar sesión en la pantalla de Oracle")
+        if not salida:
+            log("! cookies nuevas de Oracle: no se pudieron; sigo con las anteriores")
             return actuales
         txt = subprocess.run(["openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-pass", "env:COOKIES_KEY"],
                              input=base64.b64decode(salida), capture_output=True, timeout=60).stdout.decode("utf-8", "ignore")
@@ -162,7 +183,7 @@ def cookies_nuevas(actuales):
             log("! cookies nuevas de Oracle: no se pudieron descifrar; sigo con las anteriores")
             return actuales
         os.environ["YT_COOKIES"] = txt
-        log(f"cookies nuevas de Oracle ({round(time.time() - t0)} s)")
+        log(f"cookies nuevas de Oracle{desde} ({round(time.time() - t0)} s)")
         return cookies_file() or actuales
     except Exception as e:
         log(f"! cookies nuevas de Oracle: {e}; sigo con las anteriores")
