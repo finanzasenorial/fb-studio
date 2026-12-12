@@ -331,8 +331,20 @@ def publicar_todo(pg, tok, r, slot):
     hechos = sum(1 for p in pubs if p.get("hora", "").startswith(hoy_str()) and p.get("reel"))
     avisos.enviar(f"{pg.get('nombre', pid)} · {datetime.fromisoformat(slot['hora']).strftime('%H:%M')}",
                   f"«{titulo}»\n\n{marca('post')} Imagen\n{marca('reel')} Reel\n{marca('historia')} Historia\n\n"
-                  f"Video {hechos} de {meta} de hoy" + ("" if not errores else "\n\n⚠️ " + "; ".join(errores)[:300]))
+                  f"Video {hechos} de {meta} de hoy" + ("" if not errores else "\n\n⚠️ " + "; ".join(errores)[:300])
+                  + linea_respaldo())
     return not errores
+
+
+def linea_respaldo():
+    """Estado de las cuentas de Google/YouTube de Oracle, para cada mensaje de publicación."""
+    e = leer_json(ESTADO / "yt_cookies_estado.json", {})
+    if "respaldo_listo" not in e:
+        return ""
+    uso = "" if e.get("cuenta", "principal") == "principal" else f"\n🔁 Descargando con la cuenta de {e['cuenta']}"
+    if e["respaldo_listo"]:
+        return uso + "\n🟢 Cuenta de Google de respaldo: lista"
+    return uso + "\n🔴 Sin cuenta de Google de respaldo disponible: crea otra"
 
 
 def revisar_reels(pg, tok):
