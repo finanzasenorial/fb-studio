@@ -20,7 +20,7 @@ from pathlib import Path
 from fbstudio import analitica, avisos, elegir, estado, horario, publicar
 from fbstudio.descargar import ErrorDescarga, descargar
 from fbstudio.procesar import ErrorCalidad, procesar
-from fbstudio.util import CONFIG, ESTADO, TRABAJO, ahora, enmascarar, escribir_json, hoy_str, leer_json
+from fbstudio.util import CANDADO, CONFIG, ESTADO, TRABAJO, ahora, enmascarar, escribir_json, hoy_str, leer_json
 
 _PRED = json.loads((Path(__file__).parent / "config" / "predeterminados.json").read_text(encoding="utf-8"))
 VENTANA_ANTES = _PRED["pedir_video_min_antes"]            # se pide y prepara el video 30 min antes
@@ -76,6 +76,9 @@ def cookies_file():
     p.write_text("# Netscape HTTP Cookie File\n" + "\n".join(lineas) + "\n", encoding="utf-8", newline="\n")
     log(f"cookies: {len(lineas)} líneas")
     return p
+
+
+RED = __import__("threading").Lock()
 
 
 def abrir_tunel():
@@ -286,9 +289,10 @@ def preparar(pg, cookies):
     pid = pg["id"]
     excluir = set()
     ultimo = ""
-    if not os.environ.get("YT_PROXY"):
-        abrir_tunel()
-    cookies = cookies_nuevas(cookies)   # cookies recién sacadas antes de cada descarga
+    with RED:   # túnel y cookies: una página a la vez (el túnel es uno solo y Oracle las saca en fila)
+        if not os.environ.get("YT_PROXY"):
+            abrir_tunel()
+        cookies = cookies_nuevas(cookies)   # cookies recién sacadas antes de cada descarga
     for intento in range(INTENTOS):
         v = elegir.siguiente(pg, cookies, excluir)
         if not v:
@@ -429,6 +433,8 @@ def vigilar_oracle():
 
 
 def tick(forzar=False, solo_preparar=False):
+    """Un turno: cada página activa se trabaja en su propio hilo, así dos o más páginas pueden
+    preparar y publicar a la misma hora sin esperarse entre sí."""
     paginas = [{**{k: v for k, v in _PRED.items() if not k.startswith("_")}, **pg}
                for pg in leer_json(CONFIG / "paginas.json", [])]
     toks = tokens()
@@ -438,63 +444,73 @@ def tick(forzar=False, solo_preparar=False):
         vigilar_oracle()
     except Exception as e:
         log(f"! vigilar Oracle: {e}")
-    for pg in paginas:
-        if not pg.get("activo", True) or hoy_str() < pg.get("desde", ""):
-            continue
-        pid, meta = pg["id"], pg.get("meta", 10)
-        tok = toks.get(pid)
-        try:
-            tareas_del_dia(pg, tok, cookies)
-        except Exception as e:
-            estado.alerta(pid, f"Error en tareas del día: {e}")
-        try:
-            revisar_reels(pg, tok)
-        except Exception as e:
-            log(f"! revisar reels: {e}")
-        plan = horario.plan_del_dia(pid, hoy_str(), meta, pg.get("desfase_min", 0))
-        pend = [s for s in plan["slots"] if s["estado"] == "pendiente"]
-        hechos = sum(1 for s in plan["slots"] if s["estado"] in ("publicado", "parcial"))
-        estado.poner(pid, meta, proximo=pend[0]["hora"] if pend else None,
-                     estado="Completado" if not pend else ("En proceso" if hechos else "En espera"))
-        if not pend:
-            continue
-        slot = pend[0]
-        h = datetime.fromisoformat(slot["hora"])
-        antes = anticipacion(pid)
-        if not forzar and h - now > timedelta(minutes=antes):
-            log(f"[{pid}] próximo a las {h.strftime('%H:%M')} (se empieza {antes} min antes); nada que hacer aún")
-            continue
-        estado.poner(pid, meta, estado="En proceso")
-        try:
-            r = preparar(pg, cookies)
-        except Exception as e:
-            estado.alerta(pid, str(e))
-            log(traceback.format_exc())
-            continue
-        medir_tiempo(pid, r["video"]["id"])
-        if solo_preparar:
-            continue
-        espera = (h - ahora()).total_seconds()
-        if espera > 0 and not forzar:
-            log(f"[{pid}] listo; esperando {int(espera)} s hasta las {h.strftime('%H:%M')}")
-            time.sleep(espera)
-        try:
-            ok = publicar_todo(pg, tok, r, slot)
-            slot["estado"] = "publicado" if ok else "parcial"
-        except Exception as e:
-            slot["estado"] = "fallido"
-            estado.alerta(pid, str(e))
-        slot["video"] = r["video"]["id"]
-        slot["informe"] = r["informe"]
-        slot["publicado_en"] = ahora().isoformat(timespec="seconds")
-        recorrer_horarios(plan, ahora())
-        horario.guardar_plan(pid, plan)
-        pend = [s for s in plan["slots"] if s["estado"] == "pendiente"]
-        estado.poner(pid, meta, proximo=pend[0]["hora"] if pend else None,
-                     estado="Completado" if not pend else "En proceso")
-        shutil.rmtree(r["imagen"].parent, ignore_errors=True)
+    activas = [pg for pg in paginas if pg.get("activo", True) and hoy_str() >= pg.get("desde", "")]
+    if activas:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=len(activas), thread_name_prefix="pagina") as ex:
+            for f in [ex.submit(turno_pagina, pg, toks.get(pg["id"]), cookies, now, forzar, solo_preparar)
+                      for pg in activas]:
+                try:
+                    f.result()
+                except Exception as e:
+                    log(f"! turno de página: {e}")
+                    log(traceback.format_exc())
     estado.archivar_dia()
     avisos.reporte_si_toca(_PRED["reporte_hora"], paginas, toks)
+
+
+def turno_pagina(pg, tok, cookies, now, forzar=False, solo_preparar=False):
+    pid, meta = pg["id"], pg.get("meta", 10)
+    try:
+        tareas_del_dia(pg, tok, cookies)
+    except Exception as e:
+        estado.alerta(pid, f"Error en tareas del día: {e}")
+    try:
+        revisar_reels(pg, tok)
+    except Exception as e:
+        log(f"! revisar reels: {e}")
+    plan = horario.plan_del_dia(pid, hoy_str(), meta, pg.get("desfase_min", 0))
+    pend = [s for s in plan["slots"] if s["estado"] == "pendiente"]
+    hechos = sum(1 for s in plan["slots"] if s["estado"] in ("publicado", "parcial"))
+    estado.poner(pid, meta, proximo=pend[0]["hora"] if pend else None,
+                 estado="Completado" if not pend else ("En proceso" if hechos else "En espera"))
+    if not pend:
+        return
+    slot = pend[0]
+    h = datetime.fromisoformat(slot["hora"])
+    antes = anticipacion(pid)
+    if not forzar and h - now > timedelta(minutes=antes):
+        log(f"[{pid}] próximo a las {h.strftime('%H:%M')} (se empieza {antes} min antes); nada que hacer aún")
+        return
+    estado.poner(pid, meta, estado="En proceso")
+    try:
+        r = preparar(pg, cookies)
+    except Exception as e:
+        estado.alerta(pid, str(e))
+        log(traceback.format_exc())
+        return
+    medir_tiempo(pid, r["video"]["id"])
+    if solo_preparar:
+        return
+    espera = (h - ahora()).total_seconds()
+    if espera > 0 and not forzar:
+        log(f"[{pid}] listo; esperando {int(espera)} s hasta las {h.strftime('%H:%M')}")
+        time.sleep(espera)
+    try:
+        ok = publicar_todo(pg, tok, r, slot)
+        slot["estado"] = "publicado" if ok else "parcial"
+    except Exception as e:
+        slot["estado"] = "fallido"
+        estado.alerta(pid, str(e))
+    slot["video"] = r["video"]["id"]
+    slot["informe"] = r["informe"]
+    slot["publicado_en"] = ahora().isoformat(timespec="seconds")
+    recorrer_horarios(plan, ahora())
+    horario.guardar_plan(pid, plan)
+    pend = [s for s in plan["slots"] if s["estado"] == "pendiente"]
+    estado.poner(pid, meta, proximo=pend[0]["hora"] if pend else None,
+                 estado="Completado" if not pend else "En proceso")
+    shutil.rmtree(r["imagen"].parent, ignore_errors=True)
 
 
 def prueba(destino, publicar_ya=False, pagina=""):

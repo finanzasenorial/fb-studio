@@ -1,8 +1,18 @@
 """Estado del día para la app (estado/hoy.json), actividad y alertas (avisos por WhatsApp)."""
-from .util import ESTADO, ahora, escribir_json, hoy_str, leer_json
+import functools
+
+from .util import CANDADO, ESTADO, ahora, escribir_json, hoy_str, leer_json
 
 HOY = ESTADO / "hoy.json"
 ALERTAS = ESTADO / "alertas.json"
+
+
+def _candado(f):
+    @functools.wraps(f)
+    def g(*a, **k):
+        with CANDADO:
+            return f(*a, **k)
+    return g
 
 
 def _hoy():
@@ -20,6 +30,7 @@ def pagina(d, pid, meta=10):
     return p
 
 
+@_candado
 def actividad(pid, tipo, texto, meta=10):
     d = _hoy()
     p = pagina(d, pid, meta)
@@ -28,6 +39,7 @@ def actividad(pid, tipo, texto, meta=10):
     escribir_json(HOY, d)
 
 
+@_candado
 def sumar(pid, campo, n=1, meta=10):
     d = _hoy()
     p = pagina(d, pid, meta)
@@ -35,6 +47,7 @@ def sumar(pid, campo, n=1, meta=10):
     escribir_json(HOY, d)
 
 
+@_candado
 def poner(pid, meta=10, **kw):
     d = _hoy()
     p = pagina(d, pid, meta)
@@ -42,6 +55,7 @@ def poner(pid, meta=10, **kw):
     escribir_json(HOY, d)
 
 
+@_candado
 def alerta(pid, mensaje):
     a = leer_json(ALERTAS, [])
     a.insert(0, {"fecha": ahora().isoformat(timespec="seconds"), "pagina": pid, "mensaje": mensaje[:500]})
@@ -56,6 +70,7 @@ def alerta(pid, mensaje):
     avisos.falla(pid, mensaje)
 
 
+@_candado
 def archivar_dia():
     """Guarda el resumen del día en estado/historial/<fecha>.json (para el reporte de la noche)."""
     d = leer_json(HOY, {})

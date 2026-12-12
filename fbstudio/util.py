@@ -2,12 +2,16 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 RAIZ = Path(__file__).resolve().parent.parent
 ESTADO = RAIZ / "estado"
+# Las páginas se trabajan en paralelo (un hilo por página): toda lectura-modificación-escritura
+# de archivos compartidos (hoy.json, alertas, avisos) va dentro de este candado.
+CANDADO = threading.RLock()
 CONFIG = RAIZ / "config"
 TRABAJO = Path(os.environ.get("FBS_TRABAJO", RAIZ / "trabajo"))
 ZONA = ZoneInfo("America/Mexico_City")

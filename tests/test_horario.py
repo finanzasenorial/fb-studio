@@ -1,27 +1,43 @@
-"""Dos páginas no deben preparar videos a la misma hora."""
-import json
+"""Varias páginas pueden publicar a la misma hora o a horas distintas."""
+import threading
+import time
 
 from fbstudio import horario
 
 
-def test_desfase_y_ocupados(tmp_path, monkeypatch):
+def test_misma_hora_o_desfase(tmp_path, monkeypatch):
     monkeypatch.setattr(horario, "ESTADO", tmp_path)
     p1 = horario.plan_del_dia("pagina1", "2027-01-05", 10)
-    p2 = horario.plan_del_dia("pagina2", "2027-01-05", 10, desfase=30)
-    h1 = [s["hora"][11:16] for s in p1["slots"]]
-    h2 = [s["hora"][11:16] for s in p2["slots"]]
-    assert h1[0] == "09:00" and h2[0] == "09:30"
-    assert not set(h1) & set(h2)
+    p2 = horario.plan_del_dia("pagina2", "2027-01-05", 10)                 # misma hora
+    p3 = horario.plan_del_dia("pagina3", "2027-01-05", 10, desfase=15)     # horas distintas
+    h = lambda p: [s["hora"][11:16] for s in p["slots"]]
+    assert h(p1) == h(p2) and h(p1)[0] == "09:00"
+    assert h(p3)[0] == "09:15"
 
 
-def test_aprendido_evita_horas_de_otra_pagina(tmp_path, monkeypatch):
-    monkeypatch.setattr(horario, "ESTADO", tmp_path)
-    fr = {str(h): {"n": 5, "suma": 50.0} for h in range(9, 24)}
-    for pid in ("pagina1", "pagina2"):
-        (tmp_path / pid).mkdir()
-        (tmp_path / pid / "aprendizaje.json").write_text(json.dumps({"franjas": fr, "dias": 10}))
-    p1 = horario.plan_del_dia("pagina1", "2027-01-06", 10)
-    p2 = horario.plan_del_dia("pagina2", "2027-01-06", 10, desfase=30)
-    m = lambda s: int(s["hora"][11:13]) * 60 + int(s["hora"][14:16])
-    for a in p2["slots"]:
-        assert all(abs(m(a) - m(b)) >= 20 for b in p1["slots"])
+def test_paginas_en_paralelo(monkeypatch):
+    import run
+    vistos = []
+
+    def falso(pg, tok, cookies, now, forzar=False, solo_preparar=False):
+        vistos.append((pg["id"], time.monotonic()))
+        time.sleep(0.5)
+    monkeypatch.setattr(run, "turno_pagina", falso)
+    monkeypatch.setattr(run, "tokens", lambda: {})
+    monkeypatch.setattr(run, "cookies_file", lambda: None)
+    monkeypatch.setattr(run, "vigilar_oracle", lambda: None)
+    monkeypatch.setattr(run.estado, "archivar_dia", lambda: None)
+    monkeypatch.setattr(run.avisos, "reporte_si_toca", lambda *a: None)
+    monkeypatch.setattr(run, "leer_json", lambda p, d=None: [{"id": "pagina1"}, {"id": "pagina2"}, {"id": "pagina3"}])
+    t0 = time.monotonic()
+    run.tick()
+    assert sorted(v[0] for v in vistos) == ["pagina1", "pagina2", "pagina3"]
+    assert time.monotonic() - t0 < 1.2          # en paralelo, no 1.5 s en fila
+
+
+def test_candado_estado(tmp_path, monkeypatch):
+    from fbstudio import estado
+    monkeypatch.setattr(estado, "HOY", tmp_path / "hoy.json")
+    hs = [threading.Thread(target=lambda: [estado.sumar("p", "reels") for _ in range(50)]) for _ in range(4)]
+    [h.start() for h in hs]; [h.join() for h in hs]
+    assert estado._hoy()["paginas"]["p"]["reels"] == 200

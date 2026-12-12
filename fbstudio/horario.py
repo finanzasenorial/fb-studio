@@ -23,24 +23,13 @@ def _franja(minuto: int) -> int:
     return minuto // 60          # se aprende por hora
 
 
-def _ocupados(pagina_id: str, fecha: str):
-    """Minutos ya tomados ese día por las OTRAS páginas (para no preparar dos videos a la misma hora)."""
-    out = []
-    for d in ESTADO.iterdir() if ESTADO.exists() else []:
-        if d.is_dir() and d.name != pagina_id and (d / "planes" / f"{fecha}.json").exists():
-            for sl in leer_json(d / "planes" / f"{fecha}.json", {}).get("slots", []):
-                h = datetime.fromisoformat(sl["hora"])
-                out.append(h.hour * 60 + h.minute)
-    return out
-
-
 def plan_del_dia(pagina_id: str, fecha: str, cantidad: int = 10, desfase: int = 0):
-    """desfase: minutos que se recorre esta página respecto a las demás (p. ej. 30 para la página 2)."""
+    """desfase (opcional, por página en paginas.json: desfase_min): recorre sus horarios fijos esos minutos.
+    Las páginas pueden coincidir en hora: cada una se prepara y publica en paralelo."""
     p = ESTADO / pagina_id / "planes" / f"{fecha}.json"
     plan = leer_json(p)
     if plan:
         return plan
-    ocup = _ocupados(pagina_id, fecha)
     hist = leer_json(ESTADO / pagina_id / "aprendizaje.json", {"franjas": {}, "dias": 0})
     fr = hist.get("franjas", {})
     if hist.get("dias", 0) < DIAS_INICIALES or not fr:
@@ -57,7 +46,7 @@ def plan_del_dia(pagina_id: str, fecha: str, cantidad: int = 10, desfase: int = 
         cands = sorted(range(INICIO + desfase % PASO, FIN + 1, PASO), key=score, reverse=True)
         minutos = []
         for m in cands:
-            if all(abs(m - x) >= SEP_MIN for x in minutos) and all(abs(m - x) >= 20 for x in ocup):
+            if all(abs(m - x) >= SEP_MIN for x in minutos):
                 minutos.append(m)
             if len(minutos) == cantidad:
                 break

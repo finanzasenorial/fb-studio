@@ -11,7 +11,7 @@ import re
 
 import requests
 
-from .util import ESTADO, ahora, enmascarar, escribir_json, hoy_str, leer_json
+from .util import CANDADO, ESTADO, ahora, enmascarar, escribir_json, hoy_str, leer_json
 
 VER = os.environ.get("GRAPH_VER", "v24.0")
 PLANTILLA = "fbstudio_aviso"
@@ -112,14 +112,15 @@ def _whatsapp(titulo, texto):
 def falla(pagina, mensaje):
     """Aviso instantáneo de una falla (sin repetir el mismo mensaje más de una vez por día)."""
     FALLAS_TURNO.append(mensaje)
-    env = leer_json(ENVIADOS, {})
-    clave = f"{hoy_str()}|{pagina}|{mensaje[:80]}"
-    if clave in env.get("fallas", []):
-        return
-    if enviar(f"Falla en {pagina}", f"{ahora().strftime('%H:%M')} — {mensaje}"):
-        env.setdefault("fallas", []).append(clave)
-        env["fallas"] = env["fallas"][-100:]
-        escribir_json(ENVIADOS, env)
+    with CANDADO:
+        env = leer_json(ENVIADOS, {})
+        clave = f"{hoy_str()}|{pagina}|{mensaje[:80]}"
+        if clave in env.get("fallas", []):
+            return
+        if enviar(f"Falla en {pagina}", f"{ahora().strftime('%H:%M')} — {mensaje}"):
+            env.setdefault("fallas", []).append(clave)
+            env["fallas"] = env["fallas"][-100:]
+            escribir_json(ENVIADOS, env)
 
 
 def _estado_sistema():
