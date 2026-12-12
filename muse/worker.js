@@ -111,7 +111,19 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === "POST" && env.ESCRITURA && url.pathname === `/entrada/${env.ESCRITURA}`) return entrada(req, env);
-    if (!env.CLAVE || url.pathname !== `/mcp/${env.CLAVE}`) return new Response("No encontrado", { status: 404 });
+    // La clave puede venir en la ruta (/mcp/<CLAVE>) o como token (Authorization: Bearer <CLAVE>, x-api-key, ?token=),
+    // porque el formulario de conectores de Muse pide el sitio y el token por separado.
+    const auth = (req.headers.get("authorization") || "").replace(/^(Bearer|Token|Basic)\s+/i, "").trim();
+    const dada = [auth, req.headers.get("x-api-key") || "", url.searchParams.get("token") || ""];
+    const ok = env.CLAVE && (url.pathname === `/mcp/${env.CLAVE}` || dada.includes(env.CLAVE));
+    if (!ok) {
+      // registro mínimo para diagnosticar conexiones (sin guardar valores de claves)
+      const reg = (await env.AVISOS.get("intentos", "json")) || [];
+      reg.unshift({ fecha: new Date().toISOString(), metodo: req.method, ruta: url.pathname.replace(/[a-f0-9]{24,}/g, "<x>"),
+                    cabeceras: [...req.headers.keys()].filter((k) => !k.startsWith("cf-")), auth: auth ? auth.length : 0 });
+      await env.AVISOS.put("intentos", JSON.stringify(reg.slice(0, 30)));
+      return new Response(JSON.stringify({ error: "No autorizado" }), { status: 401, headers: { "content-type": "application/json" } });
+    }
     if (req.method === "GET") return new Response("Método no permitido", { status: 405 });
     if (req.method !== "POST") return new Response(null, { status: 204 });
     const body = await req.json();
