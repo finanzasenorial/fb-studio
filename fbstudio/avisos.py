@@ -57,7 +57,7 @@ def muse(tipo, titulo="", texto="", datos=None):
     cuerpo.update({"datos": datos} if tipo == "hoy" else
                   {"titulo": titulo, "texto": texto, "fecha": ahora().isoformat(timespec="seconds")})
     try:
-        return requests.post(url, json=cuerpo, timeout=20).ok
+        return requests.post(url, json=cuerpo, timeout=20, headers={"User-Agent": "fbstudio-github/1.0"}).ok
     except Exception:
         print("! aviso a Muse no enviado", flush=True)
         return False
