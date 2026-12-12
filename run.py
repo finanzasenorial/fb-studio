@@ -19,7 +19,7 @@ from pathlib import Path
 
 from fbstudio import analitica, avisos, elegir, estado, horario, publicar
 from fbstudio.descargar import ErrorDescarga, descargar
-from fbstudio.procesar import procesar
+from fbstudio.procesar import ErrorCalidad, procesar
 from fbstudio.util import CONFIG, ESTADO, TRABAJO, ahora, enmascarar, escribir_json, hoy_str, leer_json
 
 _PRED = json.loads((Path(__file__).parent / "config" / "predeterminados.json").read_text(encoding="utf-8"))
@@ -187,7 +187,13 @@ def preparar(pg, cookies):
             continue
         estado.sumar(pid, "videos", meta=pg.get("meta", 10))
         estado.actividad(pid, "video", "Video descargado", pg.get("meta", 10))
-        r = procesar(d, pg, log=lambda *a: log(f"[{pid}]", *a))
+        try:
+            r = procesar(d, pg, log=lambda *a: log(f"[{pid}]", *a))
+        except ErrorCalidad as e:
+            ultimo = f"calidad: {e}"
+            log(f"[{pid}] el video no pasó el control de calidad ({e}); se elige otro")
+            elegir.anotar_fallo(pid, v["id"], ultimo)
+            continue
         estado.sumar(pid, "imagenes", meta=pg.get("meta", 10))
         estado.actividad(pid, "imagen", "Imagen generada", pg.get("meta", 10))
         r["video"] = v

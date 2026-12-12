@@ -183,6 +183,9 @@ def _ocr_cajas(frame_png: bytes):
     return out
 
 
+ZONA_MAX = 0.18   # nunca se difumina más del 18 % del cuadro
+
+
 def visuales(video, desde: float, dur: float, paso: float = 1.0):
     """CTA en pantalla (tiempo del video descargado).
 
@@ -232,13 +235,25 @@ def visuales(video, desde: float, dur: float, paso: float = 1.0):
     if ini is not None:
         cubierto += prev - ini + paso
     if n and cubierto / (n * paso) > 0.35:
+        pct = round(100 * cubierto / (n * paso))
         a = np.array(cajas, dtype=float)
+        # Un letrero fijo está siempre en el mismo lugar: solo cuentan las marcas agrupadas alrededor
+        # del punto más común. Si están regadas (titulares, cintillos de noticias), NO es un letrero fijo.
+        cx, cy = (a[:, 0] + a[:, 2]) / 2 / W, (a[:, 1] + a[:, 3]) / 2 / H
+        mx, my = np.median(cx), np.median(cy)
+        cerca = (np.abs(cx - mx) < 0.12) & (np.abs(cy - my) < 0.12)
+        if cerca.sum() < 0.7 * len(a):
+            return [], f"texto en {pct}% del video pero disperso (no es un letrero fijo): no se difumina", None
+        a = a[cerca]
         # zona estable del letrero (sin valores sueltos) + margen para íconos (pulgar, campana)
         x0, y0 = np.percentile(a[:, 0], 3), np.percentile(a[:, 1], 3)
         x1, y1 = np.percentile(a[:, 2], 97), np.percentile(a[:, 3], 97)
         mw, mh = (x1 - x0) * 0.25 + 12, (y1 - y0) * 0.15 + 10
         zona = (max(0, x0 - mw) / W, max(0, y0 - mh) / H, min(W, x1 + mw) / W, min(H, y1 + mh) / H)
-        return [], f"CTA fijo en {round(100 * cubierto / (n * paso))}% del video: se limpió con zoom + difuminado", zona
+        area = (zona[2] - zona[0]) * (zona[3] - zona[1])
+        if area > ZONA_MAX or (zona[2] - zona[0]) > 0.6 or (zona[3] - zona[1]) > 0.45:
+            return [], f"letrero en {pct}% del video pero demasiado grande ({round(100 * area)}% del cuadro): no se difumina", None
+        return [], f"CTA fijo en {pct}% del video: se limpió con zoom + difuminado", zona
     # juntar cuadros seguidos en intervalos; margen amplio porque las animaciones
     # (barra blanca, logo, botón) empiezan antes y terminan después de lo que el lector reconoce
     out = []

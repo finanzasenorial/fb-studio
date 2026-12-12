@@ -2,9 +2,13 @@
 La historia no se prepara aquí: al publicar se sube el inicio del mismo reel."""
 import time
 
-from . import cta, editar, intro
+from . import calidad, cta, editar, intro
 from .plantilla import imagen_post, plantilla
 from .util import duracion
+
+
+class ErrorCalidad(Exception):
+    pass
 
 
 def procesar(d: dict, cfg_pagina: dict, log=print):
@@ -46,6 +50,20 @@ def procesar(d: dict, cfg_pagina: dict, log=print):
     base.save(png)
     reel = carpeta / "reel.mp4"
     editar.armar(video, png, reel, segs, zona)
+    # control de calidad: si sale mal, se rehace sin la limpieza de letreros (lo único que puede dañar la imagen)
+    problemas = calidad.revisar(video, reel, t0)
+    if problemas and (zona or vis):
+        log(f"calidad: {'; '.join(problemas)} → se rehace sin quitar letreros en pantalla")
+        informe["calidad_1"] = problemas
+        segs = editar.plan(t0, dur, habl, [])
+        zona = None
+        informe["zona_limpiada"] = None
+        editar.armar(video, png, reel, segs, None)
+        problemas = calidad.revisar(video, reel, t0)
+    informe["calidad"] = problemas or "ok"
+    if problemas:
+        raise ErrorCalidad("; ".join(problemas))
+    log("calidad: ok")
     informe["dur_final"] = round(duracion(reel), 1)
     log(f"reel listo: {informe['dur_final']}s")
     img = imagen_post(titulo, d["miniatura"], cfg_pagina, carpeta / "imagen.jpg")
