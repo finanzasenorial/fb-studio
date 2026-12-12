@@ -23,15 +23,28 @@ def _franja(minuto: int) -> int:
     return minuto // 60          # se aprende por hora
 
 
-def plan_del_dia(pagina_id: str, fecha: str, cantidad: int = 10):
+def _ocupados(pagina_id: str, fecha: str):
+    """Minutos ya tomados ese día por las OTRAS páginas (para no preparar dos videos a la misma hora)."""
+    out = []
+    for d in ESTADO.iterdir() if ESTADO.exists() else []:
+        if d.is_dir() and d.name != pagina_id and (d / "planes" / f"{fecha}.json").exists():
+            for sl in leer_json(d / "planes" / f"{fecha}.json", {}).get("slots", []):
+                h = datetime.fromisoformat(sl["hora"])
+                out.append(h.hour * 60 + h.minute)
+    return out
+
+
+def plan_del_dia(pagina_id: str, fecha: str, cantidad: int = 10, desfase: int = 0):
+    """desfase: minutos que se recorre esta página respecto a las demás (p. ej. 30 para la página 2)."""
     p = ESTADO / pagina_id / "planes" / f"{fecha}.json"
     plan = leer_json(p)
     if plan:
         return plan
+    ocup = _ocupados(pagina_id, fecha)
     hist = leer_json(ESTADO / pagina_id / "aprendizaje.json", {"franjas": {}, "dias": 0})
     fr = hist.get("franjas", {})
     if hist.get("dias", 0) < DIAS_INICIALES or not fr:
-        minutos = [INICIO + 60 * i for i in range(cantidad)]
+        minutos = [INICIO + desfase + 60 * i for i in range(cantidad)]
     else:
         total = sum(v["n"] for v in fr.values()) or 1
         medias = [v["suma"] / v["n"] for v in fr.values() if v["n"]]
@@ -41,10 +54,10 @@ def plan_del_dia(pagina_id: str, fecha: str, cantidad: int = 10):
             mean = v["suma"] / v["n"] if v["n"] else media_global
             bonus = media_global * 0.6 * math.sqrt(math.log(total + 1) / (v["n"] + 1))
             return mean + bonus
-        cands = sorted(range(INICIO, FIN + 1, PASO), key=score, reverse=True)
+        cands = sorted(range(INICIO + desfase % PASO, FIN + 1, PASO), key=score, reverse=True)
         minutos = []
         for m in cands:
-            if all(abs(m - x) >= SEP_MIN for x in minutos):
+            if all(abs(m - x) >= SEP_MIN for x in minutos) and all(abs(m - x) >= 20 for x in ocup):
                 minutos.append(m)
             if len(minutos) == cantidad:
                 break

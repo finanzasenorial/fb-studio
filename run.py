@@ -219,16 +219,27 @@ def claves_de_sistema(toks):
                 enmascarar(p["access_token"])
         else:
             avisos.falla("facebook", f"La clave de sistema no tiene acceso a la página de {pid}; uso la clave de respaldo")
+    # Páginas nuevas: basta con poner su page_id en config/paginas.json y asignarla al usuario del sistema
+    for pg in leer_json(CONFIG / "paginas.json", []):
+        pid, fid = pg.get("id"), str(pg.get("page_id", ""))
+        if pid and fid and pid not in nuevas:
+            p = por_id.get(fid)
+            if p:
+                nuevas[pid] = {"page_id": fid, "token": p["access_token"], "nombre": p.get("name", pg.get("nombre"))}
+                if os.environ.get("GITHUB_ACTIONS"):
+                    enmascarar(p["access_token"])
+            elif pg.get("activo", True):
+                avisos.falla("facebook", f"La página {pg.get('nombre', pid)} no está asignada al usuario del sistema de Facebook")
     return nuevas
 
 
 def tokens():
     try:
         crudo = os.environ.get("FB_TOKENS", "").strip().lstrip("\ufeff")
-        if not crudo:
+        if not crudo and not os.environ.get("FB_SISTEMA", "").strip():
             log("! FB_TOKENS está vacío")
             return {}
-        toks = json.loads(crudo)
+        toks = json.loads(crudo) if crudo else {}
         for v in toks.values():
             if os.environ.get("GITHUB_ACTIONS") and v.get("token"):
                 enmascarar(v['token'])
@@ -348,12 +359,13 @@ def publicar_todo(pg, tok, r, slot):
         elegir.avanzar_turno(pg, r["video"].get("canal"))
     for e in errores:
         estado.alerta(pid, f"Falló la publicación ({e})")
-    if errores:   # solo se avisa cuando algo falló; lo que sale bien va en el reporte diario
-        marca = lambda k: "✅" if res.get(k) else "❌"
-        hechos = sum(1 for p in pubs if p.get("hora", "").startswith(hoy_str()) and p.get("reel"))
-        avisos.enviar(f"Falla al publicar · {pg.get('nombre', pid)} · {datetime.fromisoformat(slot['hora']).strftime('%H:%M')}",
-                      f"«{titulo}»\n\n{marca('post')} Imagen\n{marca('reel')} Reel\n{marca('historia')} Historia\n\n"
-                      f"Video {hechos} de {meta} de hoy\n\n⚠️ " + "; ".join(errores)[:300])
+    marca = lambda k: "✅" if res.get(k) else "❌"
+    hechos = sum(1 for p in pubs if p.get("hora", "").startswith(hoy_str()) and p.get("reel"))
+    avisos.enviar(f"{'Falla al publicar · ' if errores else ''}{pg.get('nombre', pid)} · "
+                  f"{datetime.fromisoformat(slot['hora']).strftime('%H:%M')}",
+                  f"«{titulo}»\n\n{marca('post')} Imagen\n{marca('reel')} Reel\n{marca('historia')} Historia\n\n"
+                  f"Video {hechos} de {meta} de hoy" + ("" if not errores else "\n\n⚠️ " + "; ".join(errores)[:300])
+                  + avisos._estado_sistema().replace("\n\n", "\n", 1))
     return not errores
 
 
@@ -439,7 +451,7 @@ def tick(forzar=False, solo_preparar=False):
             revisar_reels(pg, tok)
         except Exception as e:
             log(f"! revisar reels: {e}")
-        plan = horario.plan_del_dia(pid, hoy_str(), meta)
+        plan = horario.plan_del_dia(pid, hoy_str(), meta, pg.get("desfase_min", 0))
         pend = [s for s in plan["slots"] if s["estado"] == "pendiente"]
         hechos = sum(1 for s in plan["slots"] if s["estado"] in ("publicado", "parcial"))
         estado.poner(pid, meta, proximo=pend[0]["hora"] if pend else None,
