@@ -1,0 +1,32 @@
+name: Oracle (manual)
+on:
+  workflow_dispatch:
+    inputs:
+      accion:
+        description: "estado = solo consultar · reiniciar = encender o reiniciar la computadora principal"
+        type: choice
+        options: [estado, reiniciar]
+        default: estado
+permissions:
+  contents: read
+jobs:
+  oracle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests cryptography
+      - name: Oracle
+        env:
+          OCI_REINICIO: ${{ secrets.OCI_REINICIO }}
+          ACCION: ${{ inputs.accion }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from fbstudio import oracle
+          print("Estado de Oracle:", oracle.estado())
+          if os.environ["ACCION"] == "reiniciar":
+              print("Acción:", oracle.revivir())
+          PY
