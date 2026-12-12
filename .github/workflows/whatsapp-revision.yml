@@ -1,0 +1,31 @@
+name: whatsapp-revision
+# Revisa (solo lectura) el estado del número de WhatsApp de prueba con la clave de sistema. No imprime claves.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Estado del número de WhatsApp
+        env:
+          FB_SISTEMA: ${{ secrets.FB_SISTEMA }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          t = json.loads(os.environ["FB_SISTEMA"]).get("token") if os.environ["FB_SISTEMA"].strip().startswith("{") else os.environ["FB_SISTEMA"].strip()
+          print(f"::add-mask::{t}")
+          def g(path):
+              try:
+                  return json.load(urllib.request.urlopen(f"https://graph.facebook.com/v23.0/{path}{'&' if '?' in path else '?'}access_token={t}", timeout=30))
+              except urllib.error.HTTPError as e:
+                  return {"error": json.load(e).get("error", {}).get("message", str(e))}
+          d = g("debug_token?input_token=" + t)
+          print("permisos:", [p for p in d.get("data", {}).get("scopes", []) if "whatsapp" in p], d.get("error", ""))
+          waba = "2612311349250070"
+          print("cuenta:", g(f"{waba}?fields=name,account_review_status"))
+          print("números:", json.dumps(g(f"{waba}/phone_numbers?fields=display_phone_number,status,code_verification_status,platform_type,quality_rating,name_status"), ensure_ascii=False))
+          print("plantillas:", json.dumps(g(f"{waba}/message_templates?fields=name,status,category,language"), ensure_ascii=False))
+          PY
