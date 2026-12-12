@@ -38,10 +38,29 @@ def _limpio(t, n):
 FALLAS_TURNO = []   # errores reales de este turno (si hay, la corrida termina en rojo y GitHub manda correo)
 
 
-def enviar(titulo, texto):
-    """Manda el aviso por WhatsApp; si WhatsApp no está conectado o falla, lo manda por GitHub
-    (abre un aviso en el repositorio y GitHub lo envía por correo al dueño). Nunca lanza excepciones."""
+def enviar(titulo, texto, tipo=None):
+    """Manda el aviso a Telegram (grupo); si falla, por WhatsApp o GitHub. Además lo deja en el conector
+    de Muse (tipo: falla / reporte / publicacion / aviso), que avisa por WhatsApp de las fallas. Nunca lanza excepciones."""
+    tipo = tipo or ("falla" if titulo.startswith("Falla") else "reporte" if titulo.startswith("Reporte") else "aviso")
+    muse(tipo, titulo, texto)
     return _telegram(titulo, texto) or _whatsapp(titulo, texto) or _github(titulo, texto)
+
+
+def muse(tipo, titulo="", texto="", datos=None):
+    """Conector de Muse (Cloudflare): secreto MUSE_ENTRADA = dirección completa de entrada (con su clave)."""
+    url = os.environ.get("MUSE_ENTRADA", "").strip()
+    if not url:
+        return False
+    if os.environ.get("GITHUB_ACTIONS"):
+        enmascarar(url)
+    cuerpo = {"tipo": tipo, "origen": "GitHub"}
+    cuerpo.update({"datos": datos} if tipo == "hoy" else
+                  {"titulo": titulo, "texto": texto, "fecha": ahora().isoformat(timespec="seconds")})
+    try:
+        return requests.post(url, json=cuerpo, timeout=20).ok
+    except Exception:
+        print("! aviso a Muse no enviado", flush=True)
+        return False
 
 
 def _telegram(titulo, texto):

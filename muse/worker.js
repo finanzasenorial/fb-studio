@@ -1,80 +1,67 @@
 // Conector MCP de FB Studio para Muse (Cloudflare Worker, gratis).
-// Muse lo consulta para dar el reporte diario y avisar de fallas.
-// Lee el estado que la nube guarda en el repositorio de GitHub (estado/*.json).
 //
-// Variables del Worker:
-//   REPO   = "usuario/fb-studio"
-//   CLAVE  = texto secreto; la dirección del conector es https://<worker>/mcp/<CLAVE>
+// Privacidad: este conector NO tiene acceso a GitHub ni a las notas privadas.
+// El propio sistema (GitHub y Oracle) le ENVÍA solo los avisos (fallas, publicaciones, reporte)
+// y el resumen de hoy; Muse los lee de aquí.
+//
+// Direcciones (las claves son textos secretos guardados como "secrets" del Worker):
+//   POST https://<worker>/entrada/<ESCRITURA>   ← el sistema manda avisos   {tipo, titulo, texto}  o  {tipo:"hoy", datos}
+//   POST https://<worker>/mcp/<CLAVE>           ← Muse (protocolo MCP)
+// Almacén: KV "AVISOS" (claves "avisos" = últimos 300 avisos, "hoy" = resumen del día).
 
 const TOOLS = [
   {
+    name: "fallas_recientes",
+    description:
+      "Fallas de FB Studio (publicación fallida, descarga bloqueada, cuentas de YouTube sin sesión, computadora de Oracle caída, etc.). " +
+      "Pasa 'desde' con la fecha y hora ISO de la última falla que ya avisaste para recibir solo las nuevas. " +
+      "Revísalo cada minuto y, si hay una nueva, avisa al usuario de inmediato por WhatsApp con el texto de la falla.",
+    inputSchema: { type: "object", properties: { desde: { type: "string", description: "fecha y hora ISO; solo fallas posteriores" } } },
+  },
+  {
+    name: "ultimos_avisos",
+    description: "Últimos avisos de FB Studio de cualquier tipo (publicaciones de cada video, fallas, reporte diario), del más nuevo al más viejo.",
+    inputSchema: { type: "object", properties: { cantidad: { type: "number", description: "cuántos (máx. 50, por defecto 15)" } } },
+  },
+  {
     name: "estado_de_hoy",
-    description: "Progreso de hoy de cada página de Facebook de FB Studio: videos descargados, imágenes, reels, historias y posts publicados, próxima publicación y actividad reciente.",
+    description: "Progreso de hoy de cada página de Facebook: reels, historias e imágenes publicadas, meta, fallas y próxima publicación.",
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "reporte_del_dia",
-    description: "Reporte de un día (por defecto hoy): cuántos videos, historias y publicaciones se subieron a cada página y qué falló. Úsalo para el reporte de las 22:00.",
+    description: "Reporte diario (se genera a las 22:00): videos publicados, seguidores, vistas y fallas. Por defecto el más reciente.",
     inputSchema: { type: "object", properties: { fecha: { type: "string", description: "AAAA-MM-DD (opcional)" } } },
-  },
-  {
-    name: "fallas_recientes",
-    description: "Fallas de FB Studio (descargas bloqueadas, publicaciones fallidas, cookies vencidas). Devuelve solo las posteriores a 'desde' si se indica. Revísalo seguido y avisa al usuario de inmediato si hay alguna nueva.",
-    inputSchema: { type: "object", properties: { desde: { type: "string", description: "fecha y hora ISO; solo fallas después de este momento" } } },
   },
 ];
 
-async function leer(env, ruta) {
-  const url = `https://raw.githubusercontent.com/${env.REPO}/main/${ruta}?t=${Date.now()}`;
-  const r = await fetch(url, { cf: { cacheTtl: 0 } });
-  if (!r.ok) return null;
-  return r.json();
-}
-
-function hoyMx() {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Mexico_City" }).format(new Date());
-}
-
-function resumenPagina(id, p) {
-  return {
-    pagina: id,
-    meta_diaria: p.meta,
-    videos_descargados: p.videos,
-    imagenes_generadas: p.imagenes,
-    posts_publicados: p.posts,
-    reels_publicados: p.reels,
-    historias_publicadas: p.historias,
-    fallas: p.fallas || 0,
-    estado: p.estado,
-    proxima_publicacion: p.proximo,
-    actividad_reciente: (p.actividad || []).slice(0, 8),
-  };
-}
+const hoyMx = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Mexico_City" }).format(new Date());
+const leer = async (env, k, d) => (await env.AVISOS.get(k, "json")) ?? d;
 
 async function llamar(env, name, args) {
+  const avisos = await leer(env, "avisos", []);
+  if (name === "fallas_recientes") {
+    let f = avisos.filter((a) => a.tipo === "falla");
+    if (args.desde) f = f.filter((a) => a.fecha > args.desde);
+    return { fallas: f.slice(0, 30), hay_nuevas: f.length > 0 };
+  }
+  if (name === "ultimos_avisos") {
+    return { avisos: avisos.slice(0, Math.min(50, args.cantidad || 15)) };
+  }
   if (name === "estado_de_hoy") {
-    const d = await leer(env, "estado/hoy.json");
-    if (!d) return { error: "Todavía no hay estado de hoy." };
-    return { fecha: d.fecha, paginas: Object.entries(d.paginas || {}).map(([id, p]) => resumenPagina(id, p)) };
+    const h = await leer(env, "hoy", null);
+    if (!h || h.fecha !== hoyMx()) return { error: "Todavía no hay datos de hoy." };
+    return h;
   }
   if (name === "reporte_del_dia") {
-    const fecha = (args && args.fecha) || hoyMx();
-    let d = await leer(env, `estado/historial/${fecha}.json`);
-    if (!d && fecha === hoyMx()) d = await leer(env, "estado/hoy.json");
-    if (!d) return { error: `No hay datos del ${fecha}.` };
-    const alertas = ((await leer(env, "estado/alertas.json")) || []).filter((a) => a.fecha.startsWith(fecha));
-    return { fecha, paginas: Object.entries(d.paginas || {}).map(([id, p]) => resumenPagina(id, p)), fallas: alertas };
-  }
-  if (name === "fallas_recientes") {
-    let a = (await leer(env, "estado/alertas.json")) || [];
-    if (args && args.desde) a = a.filter((x) => x.fecha > args.desde);
-    return { fallas: a.slice(0, 30) };
+    const r = avisos.filter((a) => a.tipo === "reporte" && (!args.fecha || a.fecha.startsWith(args.fecha)));
+    return r.length ? { reporte: r } : { error: "No hay reporte de esa fecha." };
   }
   throw new Error("Herramienta desconocida: " + name);
 }
 
-function rpc(id, result) { return { jsonrpc: "2.0", id, result }; }
-function rpcErr(id, code, message) { return { jsonrpc: "2.0", id, error: { code, message } }; }
+const rpc = (id, result) => ({ jsonrpc: "2.0", id, result });
+const rpcErr = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
 
 async function manejar(env, msg) {
   const { id, method, params } = msg;
@@ -82,8 +69,10 @@ async function manejar(env, msg) {
     return rpc(id, {
       protocolVersion: (params && params.protocolVersion) || "2025-06-18",
       capabilities: { tools: {} },
-      serverInfo: { name: "fb-studio", version: "1.0.0" },
-      instructions: "FB Studio publica cada día videos, historias e imágenes en las páginas de Facebook del usuario. Usa reporte_del_dia a las 22:00 y fallas_recientes para avisar de fallas al instante.",
+      serverInfo: { name: "fb-studio", version: "2.0.0" },
+      instructions:
+        "FB Studio publica cada día videos en las páginas de Facebook del usuario. Revisa fallas_recientes cada minuto " +
+        "y avisa al usuario por WhatsApp solo cuando haya una falla nueva. Usa estado_de_hoy y reporte_del_dia si pregunta.",
     });
   }
   if (method === "tools/list") return rpc(id, { tools: TOOLS });
@@ -100,10 +89,29 @@ async function manejar(env, msg) {
   return rpcErr(id, -32601, "Método no soportado: " + method);
 }
 
+async function entrada(req, env) {
+  const m = await req.json();
+  if (m.tipo === "hoy") {
+    await env.AVISOS.put("hoy", JSON.stringify(m.datos || {}));
+    return new Response("ok");
+  }
+  const avisos = await leer(env, "avisos", []);
+  avisos.unshift({
+    fecha: m.fecha || new Date().toISOString(),
+    tipo: ["falla", "reporte", "publicacion"].includes(m.tipo) ? m.tipo : "aviso",
+    origen: String(m.origen || "").slice(0, 40),
+    titulo: String(m.titulo || "").slice(0, 200),
+    texto: String(m.texto || "").slice(0, 3000),
+  });
+  await env.AVISOS.put("avisos", JSON.stringify(avisos.slice(0, 300)));
+  return new Response("ok");
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
-    if (url.pathname !== `/mcp/${env.CLAVE}`) return new Response("No encontrado", { status: 404 });
+    if (req.method === "POST" && env.ESCRITURA && url.pathname === `/entrada/${env.ESCRITURA}`) return entrada(req, env);
+    if (!env.CLAVE || url.pathname !== `/mcp/${env.CLAVE}`) return new Response("No encontrado", { status: 404 });
     if (req.method === "GET") return new Response("Método no permitido", { status: 405 });
     if (req.method !== "POST") return new Response(null, { status: 204 });
     const body = await req.json();

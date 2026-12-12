@@ -76,6 +76,7 @@ jobs:
           FB_SISTEMA: ${{ secrets.FB_SISTEMA }}
           WA_AVISOS: ${{ secrets.WA_AVISOS }}
           TG_AVISOS: ${{ secrets.TG_AVISOS }}
+          MUSE_ENTRADA: ${{ secrets.MUSE_ENTRADA }}
           GITHUB_TOKEN: ${{ github.token }}
           FBS_TRABAJO: ${{ runner.temp }}/trabajo
         run: |

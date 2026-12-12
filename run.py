@@ -388,7 +388,8 @@ def publicar_todo(pg, tok, r, slot):
                   f"{datetime.fromisoformat(slot['hora']).strftime('%H:%M')}",
                   f"«{titulo}»\n\n{marca('post')} Imagen\n{marca('reel')} Reel\n{marca('historia')} Historia\n\n"
                   f"Video {hechos} de {meta} de hoy" + ("" if not errores else "\n\n⚠️ " + "; ".join(errores)[:300])
-                  + avisos._estado_sistema().replace("\n\n", "\n", 1))
+                  + avisos._estado_sistema().replace("\n\n", "\n", 1),
+                  tipo="falla" if errores else "publicacion")
     return not errores
 
 
@@ -475,6 +476,7 @@ def tick(forzar=False, solo_preparar=False):
                     log(f"! turno de página: {e}")
                     log(traceback.format_exc())
     estado.archivar_dia()
+    avisos.muse("hoy", datos=leer_json(ESTADO / "hoy.json", {}))
     avisos.reporte_si_toca(_PRED["reporte_hora"], paginas, toks)
 
 
