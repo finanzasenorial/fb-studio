@@ -285,6 +285,16 @@ def es_bloqueo(msg):
     return any(b in m for b in BLOQUEO)
 
 
+def ficha(pid, datos):
+    """Ficha de edición de cada video (publicado o descartado) en estado/<pagina>/edicion/<fecha>.jsonl,
+    para analizar cómo se está editando."""
+    p = ESTADO / pid / "edicion" / f"{hoy_str()}.jsonl"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with CANDADO, p.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"registrado": ahora().isoformat(timespec="seconds"), **datos},
+                           ensure_ascii=False, default=str) + "\n")
+
+
 def preparar(pg, cookies):
     pid = pg["id"]
     excluir = set()
@@ -300,9 +310,11 @@ def preparar(pg, cookies):
         excluir.add(v["id"])
         log(f"[{pid}] video {v['id']} ({v['canal']})")
         estado.actividad(pid, "descarga", "Descarga iniciada", pg.get("meta", 10))
+        t_desc = time.time()
         try:
             d = descargar(v["id"], cookies)
         except ErrorDescarga as e:
+            ficha(pid, {"video": v, "resultado": "descarga fallida", "error": str(e)[:300]})
             ultimo = str(e)
             log(f"[{pid}] falló la descarga: {e}")
             bloqueo = es_bloqueo(ultimo)
@@ -310,11 +322,14 @@ def preparar(pg, cookies):
             if bloqueo:
                 raise RuntimeError("YouTube bloqueó la descarga (pide iniciar sesión): hay que renovar las cookies")
             continue
+        t_desc_fin = time.time()
         estado.sumar(pid, "videos", meta=pg.get("meta", 10))
         estado.actividad(pid, "video", "Video descargado", pg.get("meta", 10))
         try:
             r = procesar(d, pg, log=lambda *a: log(f"[{pid}]", *a))
         except ErrorCalidad as e:
+            ficha(pid, {"video": v, "resultado": "descartado por calidad", "error": str(e)[:300],
+                        "segundos_descarga": round(t_desc_fin - t_desc)})
             ultimo = f"calidad: {e}"
             log(f"[{pid}] el video no pasó el control de calidad ({e}); se elige otro")
             elegir.anotar_fallo(pid, v["id"], ultimo)
@@ -322,6 +337,7 @@ def preparar(pg, cookies):
         estado.sumar(pid, "imagenes", meta=pg.get("meta", 10))
         estado.actividad(pid, "imagen", "Imagen generada", pg.get("meta", 10))
         r["video"] = v
+        r["segundos_descarga"] = round(t_desc_fin - t_desc)
         return r
     raise RuntimeError(f"Fallaron {INTENTOS} videos seguidos. Último error: {ultimo}")
 
@@ -354,6 +370,9 @@ def publicar_todo(pg, tok, r, slot):
     except Exception as e:
         errores.append(f"historia: {e}")
     res["errores"] = errores
+    ficha(pid, {"video": r["video"], "resultado": "publicado" if not errores else "parcial", "hora_plan": slot["hora"],
+                "segundos_descarga": r.get("segundos_descarga"), "edicion": r["informe"],
+                "facebook": {k: res.get(k) for k in ("post", "reel", "historia")}, "errores": errores})
     pubs_p = ESTADO / pid / "publicaciones.json"
     pubs = leer_json(pubs_p, [])
     pubs.append(res)
