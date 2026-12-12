@@ -415,6 +415,30 @@ def revisar_reels(pg, tok):
         escribir_json(pubs_p, pubs)
 
 
+def revisar_retirados(pg, tok, dias=7):
+    """Una vez al día (antes del reporte): revisa los reels de los últimos días y detecta los que Facebook
+    quitó, bloqueó o reclamó por derechos de autor. Cada uno nuevo se avisa como falla una sola vez."""
+    if not tok:
+        return
+    pid = pg["id"]
+    pubs_p = ESTADO / pid / "publicaciones.json"
+    pubs = leer_json(pubs_p, [])
+    desde = (ahora() - timedelta(days=dias)).isoformat()
+    cambio = False
+    for p in pubs:
+        if not p.get("reel") or p.get("hora", "") < desde or p.get("retirado"):
+            continue
+        st, det = publicar.revision_reel(p["reel"], tok["token"])
+        if st in ("eliminado", "bloqueado", "reclamo"):
+            p["retirado"] = {"estado": st, "detalle": det, "detectado": ahora().isoformat(timespec="seconds")}
+            cambio = True
+            que = {"eliminado": "quitó", "bloqueado": "bloqueó", "reclamo": "puso un reclamo de derechos de autor a"}[st]
+            avisos.falla(pid, f"Facebook {que} el reel del {p['hora'][8:10]}/{p['hora'][5:7]} {p['hora'][11:16]} "
+                              f"(«{p.get('titulo', '')}», canal {p.get('canal', '?')}): {det}")
+    if cambio:
+        escribir_json(pubs_p, pubs)
+
+
 def recorrer_horarios(plan, publicado):
     """Un retraso no es error: la siguiente publicación va 1 h después de la hora real, y las demás se recorren
     conservando su separación (mínimo 40 min). Lo que ya no cabe antes de las 23:30 se omite sin aviso."""
@@ -477,6 +501,12 @@ def tick(forzar=False, solo_preparar=False):
                     log(traceback.format_exc())
     estado.archivar_dia()
     avisos.muse("hoy", datos=leer_json(ESTADO / "hoy.json", {}))
+    if avisos.toca_reporte(_PRED["reporte_hora"]):
+        for pg in activas:
+            try:
+                revisar_retirados(pg, toks.get(pg["id"]))
+            except Exception as e:
+                log(f"! revisar reels retirados: {e}")
     avisos.reporte_si_toca(_PRED["reporte_hora"], paginas, toks)
 
 

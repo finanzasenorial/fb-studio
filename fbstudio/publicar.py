@@ -152,3 +152,30 @@ def estado_video(video_id, token):
         return (j.get("status") or {}).get("video_status")
     except Exception:
         return None
+
+
+def revision_reel(video_id, token):
+    """Revisa si un reel publicado sigue visible en Facebook.
+    Devuelve (estado, detalle): estado = 'ok' | 'eliminado' | 'bloqueado' | 'reclamo' | None (no se pudo saber)."""
+    try:
+        r = requests.get(f"{G}/{video_id}", params={"fields": "status,published", "access_token": token}, timeout=60)
+        j = r.json()
+    except Exception:
+        return None, ""
+    if "error" in j:
+        e = j["error"]
+        msg = e.get("message", "")
+        # 100/33: el objeto ya no existe (Facebook lo quitó o se borró)
+        if e.get("code") == 100 and (e.get("error_subcode") == 33 or "does not exist" in msg):
+            return "eliminado", "Facebook ya no lo tiene (quitado o borrado)"
+        return None, msg[:120]
+    st = j.get("status") or {}
+    vs = st.get("video_status")
+    cc = st.get("copyright_check_status") or {}
+    if vs in ("error", "expired"):
+        return "bloqueado", f"estado del video: {vs}"
+    if j.get("published") is False and vs == "ready":
+        return "bloqueado", "ya no está publicado (oculto o bloqueado)"
+    if cc.get("matches_found") or str(cc.get("status", "")).lower() in ("blocked", "violation"):
+        return "reclamo", "reclamo de derechos de autor"
+    return "ok", ""

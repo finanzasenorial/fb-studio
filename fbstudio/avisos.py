@@ -6,6 +6,7 @@ Los mensajes que inicia un negocio deben usar una plantilla aprobada por Meta:
 Si la plantilla aún no está aprobada, se manda texto libre (solo llega si escribiste al número en las últimas 24 h).
 """
 import json
+from datetime import timedelta
 import os
 import re
 
@@ -164,6 +165,10 @@ def _n(x):
     return "?" if x is None else f"{x:,}".replace(",", ",")
 
 
+def toca_reporte(hora=22):
+    return ahora().hour >= hora and leer_json(ENVIADOS, {}).get("reporte") != hoy_str()
+
+
 def reporte_si_toca(hora=22, paginas=None, toks=None):
     """Reporte del día, una sola vez, en el primer turno a partir de las 22:00. Por cada página activa:
     videos publicados hoy, seguidores (y cambio vs. ayer), vistas de los reels de hoy y vistas totales."""
@@ -203,6 +208,16 @@ def reporte_si_toca(hora=22, paginas=None, toks=None):
         if seg is not None:
             seg_prev[pid] = seg
         fallas = sum(len(p.get("errores") or []) for p in hoy)
+        hace7 = (ahora() - timedelta(days=7)).isoformat()
+        retirados = [p for p in pubs if (p.get("retirado") or {}).get("detectado", "") >= hace7]
+        nuevos = [p for p in retirados if p["retirado"]["detectado"].startswith(hoy_str())]
+        if retirados:
+            txt_ret = (f"\n🚫 Reels quitados o bloqueados por Facebook (7 días): {len(retirados)}"
+                       + (f", {len(nuevos)} nuevo(s) hoy" if nuevos else "") + "".join(
+                           f"\n   • {p['hora'][8:10]}/{p['hora'][5:7]} {p.get('canal', '?')}: {p['retirado']['estado']}"
+                           for p in retirados[-5:]))
+        else:
+            txt_ret = "\n🛡️ Ningún reel quitado ni bloqueado por Facebook (7 días)"
         completos = sum(1 for p in hoy if p.get("post") and p.get("reel") and p.get("historia"))
         partes.append((pg.get("nombre", pid),
                        f"📊 Videos publicados: {len(reels_hoy)} de {pg.get('meta', 10)}"
@@ -210,7 +225,7 @@ def reporte_si_toca(hora=22, paginas=None, toks=None):
                        f"👥 Seguidores: {_n(seg)}{cambio}\n"
                        f"▶️ Vistas de los reels de hoy: {_n(vistas_hoy)}\n"
                        f"📈 Vistas totales: {_n(vistas_tot)}"
-                       + (f"\n⚠️ Fallas: {fallas}" if fallas else "\n✅ Sin fallas")))
+                       + (f"\n⚠️ Fallas: {fallas}" if fallas else "\n✅ Sin fallas") + txt_ret))
     if not partes:
         partes = [("FB Studio", "Hoy no hubo páginas activas.")]
     partes[-1] = (partes[-1][0], partes[-1][1] + _estado_sistema())

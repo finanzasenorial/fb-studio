@@ -1,0 +1,34 @@
+name: revisar-reels
+# Manual: revisa en Facebook si los reels indicados siguen visibles (solo lectura).
+on:
+  workflow_dispatch:
+    inputs:
+      reels:
+        description: "ids de reels separados por coma"
+        required: true
+permissions:
+  contents: read
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests
+      - name: Revisar
+        env:
+          FB_SISTEMA: ${{ secrets.FB_SISTEMA }}
+          FB_TOKENS: ${{ secrets.FB_TOKENS }}
+          REELS: ${{ inputs.reels }}
+        run: |
+          python - <<'PY'
+          import os, run
+          from fbstudio import publicar
+          toks = run.tokens()
+          tok = next(iter(toks.values()))["token"]
+          for v in os.environ["REELS"].split(","):
+              print("reel", v.strip()[-4:], publicar.revision_reel(v.strip(), tok))
+          PY
