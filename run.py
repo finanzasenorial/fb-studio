@@ -384,14 +384,22 @@ def publicar_todo(pg, tok, r, slot):
         estado.alerta(pid, f"Falló la publicación ({e})")
     marca = lambda k: "✅" if res.get(k) else "❌"
     hechos = sum(1 for p in pubs if p.get("hora", "").startswith(hoy_str()) and p.get("reel"))
-    avisos.enviar(f"{'Falla al publicar · ' if errores else ''}{pg.get('nombre', pid)} · "
+    # el aviso se manda en turno_pagina, después de recorrer horarios, para incluir el próximo video
+    r["aviso"] = (f"{'Falla al publicar · ' if errores else ''}{pg.get('nombre', pid)} · "
                   f"{datetime.fromisoformat(slot['hora']).strftime('%H:%M')}",
                   f"«{titulo}»\n\n{marca('post')} Imagen\n{marca('reel')} Reel\n{marca('historia')} Historia\n\n"
                   f"Video {hechos} de {meta} de hoy" + ("" if not errores else "\n\n⚠️ " + "; ".join(errores)[:300])
                   + avisos._estado_sistema().replace("\n\n", "\n", 1),
-                  tipo="falla" if errores else "publicacion")
+                  "falla" if errores else "publicacion")
     return not errores
 
+
+
+def proximo_txt(pend):
+    if pend:
+        h = datetime.fromisoformat(pend[0]["hora"])
+        return f"⏭️ Próximo video programado a las {h.strftime('%H:%M')}"
+    return "⏭️ Hoy ya no hay más videos programados; mañana el primero sale desde las 9:00"
 
 
 def revisar_reels(pg, tok):
@@ -559,6 +567,9 @@ def turno_pagina(pg, tok, cookies, now, forzar=False, solo_preparar=False):
     recorrer_horarios(plan, ahora())
     horario.guardar_plan(pid, plan)
     pend = [s for s in plan["slots"] if s["estado"] == "pendiente"]
+    if r.get("aviso"):
+        titulo_av, texto_av, tipo_av = r["aviso"]
+        avisos.enviar(titulo_av, texto_av + "\n\n" + proximo_txt(pend), tipo=tipo_av)
     estado.poner(pid, meta, proximo=pend[0]["hora"] if pend else None,
                  estado="Completado" if not pend else "En proceso")
     shutil.rmtree(r["imagen"].parent, ignore_errors=True)
