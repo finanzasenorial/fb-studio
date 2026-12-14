@@ -395,11 +395,21 @@ def publicar_todo(pg, tok, r, slot):
 
 
 
+def avisar_horario(pg, plan):
+    """En cuanto se arma el horario del día (poco después de medianoche), avisa a qué hora sale cada video."""
+    horas = [datetime.fromisoformat(x["hora"]).strftime("%H:%M") for x in plan["slots"]]
+    if not horas:
+        return
+    avisos.enviar(f"Horario de hoy · {pg.get('nombre', pg['id'])}",
+                  f"🗓️ El primer video sale a las {horas[0]}.\n\nHorarios de hoy: {', '.join(horas)}\n\n"
+                  "Si un video se retrasa, los siguientes se recorren y cada aviso te dice el próximo.", tipo="aviso")
+
+
 def proximo_txt(pend):
     if pend:
         h = datetime.fromisoformat(pend[0]["hora"])
         return f"⏭️ Próximo video programado a las {h.strftime('%H:%M')}"
-    return "⏭️ Hoy ya no hay más videos programados; mañana el primero sale desde las 9:00"
+    return "⏭️ Hoy ya no hay más videos programados. El horario de mañana te llega poco después de medianoche."
 
 
 def revisar_reels(pg, tok):
@@ -528,7 +538,10 @@ def turno_pagina(pg, tok, cookies, now, forzar=False, solo_preparar=False):
         revisar_reels(pg, tok)
     except Exception as e:
         log(f"! revisar reels: {e}")
+    nuevo = not (ESTADO / pid / "planes" / f"{hoy_str()}.json").exists()
     plan = horario.plan_del_dia(pid, hoy_str(), meta, pg.get("desfase_min", 0))
+    if nuevo:
+        avisar_horario(pg, plan)
     pend = [s for s in plan["slots"] if s["estado"] == "pendiente"]
     hechos = sum(1 for s in plan["slots"] if s["estado"] in ("publicado", "parcial"))
     estado.poner(pid, meta, proximo=pend[0]["hora"] if pend else None,

@@ -41,3 +41,14 @@ def test_candado_estado(tmp_path, monkeypatch):
     hs = [threading.Thread(target=lambda: [estado.sumar("p", "reels") for _ in range(50)]) for _ in range(4)]
     [h.start() for h in hs]; [h.join() for h in hs]
     assert estado._hoy()["paginas"]["p"]["reels"] == 200
+
+
+def test_aviso_del_horario_al_crearse(tmp_path, monkeypatch):
+    import run
+    enviados = []
+    monkeypatch.setattr(run.avisos, "enviar", lambda t, x, tipo=None: enviados.append((t, x)))
+    plan = {"slots": [{"hora": "2027-01-05T14:00:00-06:00"}, {"hora": "2027-01-05T14:40:00-06:00"}]}
+    run.avisar_horario({"id": "pagina1", "nombre": "Página 1"}, plan)
+    assert "14:00" in enviados[0][1] and "14:40" in enviados[0][1]
+    assert "Próximo video programado a las 14:00" in run.proximo_txt(plan["slots"])
+    assert "medianoche" in run.proximo_txt([])
