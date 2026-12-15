@@ -23,5 +23,7 @@
     "vistas totales"
   ],
   "historia_seg": 60,
-  "analisis": "métricas a 24h/3d/7d; rankings por canal, hora, día y duración; canales y horarios se ajustan por desempeño"
+  "analisis": "métricas a 24h/3d/7d; rankings por canal, hora, día y duración; canales y horarios se ajustan por desempeño",
+  "_regla_10": "SIEMPRE se publican los 10 del día: lo ideal es antes de las 23:30, pero si no caben se publican después (o en la madrugada). Nunca se omite un video.",
+  "_regla_canales": "Rotación estricta de canales: uno y luego el siguiente, sin repetir canal seguido. El desempeño por canal solo se reporta."
 }

@@ -460,7 +460,9 @@ def revisar_retirados(pg, tok, dias=7):
 def recorrer_horarios(plan, publicado, planeada=None):
     """Un retraso no es error. Si el video salió TARDE (más de 10 min después de su hora), la siguiente publicación
     va 1 h después de la hora real; si salió a tiempo, solo se respeta la separación mínima (40 min).
-    Las demás se recorren conservando su separación. Lo que ya no cabe antes de las 23:30 se omite sin aviso."""
+    Las demás se recorren conservando su separación.
+    REGLA DEL USUARIO: siempre se publican los 10. Lo ideal es antes de las 23:30, pero si no cabe se publica
+    después (como tarde a las 23:59; lo que quede pendiente se publica en la madrugada, antes que lo del día nuevo)."""
     tarde = planeada is None or (publicado - planeada).total_seconds() > 600
     previo_plan, previo_real, primero = None, publicado, True
     for s in plan["slots"]:
@@ -473,9 +475,8 @@ def recorrer_horarios(plan, publicado, planeada=None):
             sep = max(40, (h - previo_plan).total_seconds() / 60)
         nueva = max(h, previo_real + timedelta(minutes=sep))
         previo_plan, previo_real, primero = h, nueva, False
-        if nueva.hour * 60 + nueva.minute > FIN_DIA or nueva.date() != h.date():
-            s["estado"] = "omitido"
-            continue
+        if nueva.date() != h.date():
+            nueva = h.replace(hour=23, minute=59)     # nunca se omite: sale al final del día o en la madrugada
         if nueva != h:
             s["hora_original"] = s.get("hora_original", s["hora"])
             s["hora"] = nueva.replace(second=0, microsecond=0).isoformat()
@@ -547,6 +548,11 @@ def turno_pagina(pg, tok, cookies, now, forzar=False, solo_preparar=False):
     plan = horario.plan_del_dia(pid, hoy_str(), meta, pg.get("desfase_min", 0))
     if nuevo:
         avisar_horario(pg, plan)
+    # madrugada: si ayer quedaron videos sin publicar, van primero (siempre se publican los 10)
+    ayer = (ahora() - timedelta(days=1)).strftime("%Y-%m-%d")
+    plan_ayer = leer_json(ESTADO / pid / "planes" / f"{ayer}.json", {})
+    if ahora().hour < 6 and any(x["estado"] == "pendiente" for x in plan_ayer.get("slots", [])):
+        plan = plan_ayer
     pend = [s for s in plan["slots"] if s["estado"] == "pendiente"]
     hechos = sum(1 for s in plan["slots"] if s["estado"] in ("publicado", "parcial"))
     estado.poner(pid, meta, proximo=pend[0]["hora"] if pend else None,

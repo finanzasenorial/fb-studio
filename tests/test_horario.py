@@ -66,3 +66,30 @@ def test_a_tiempo_no_recorre_una_hora():
                       (("14:00", "publicado"), ("14:40", "pendiente"), ("15:20", "pendiente"))]}
     run.recorrer_horarios(plan, datetime.fromisoformat(base.format("14:30")), datetime.fromisoformat(base.format("14:00")))
     assert plan["slots"][1]["hora"][11:16] == "15:30"     # salió tarde: 1 h después
+
+
+def test_nunca_se_omite():
+    import run
+    from datetime import datetime
+    base = "2027-01-05T{}:00-06:00"
+    plan = {"slots": [{"hora": base.format(h), "estado": e} for h, e in
+                      (("22:40", "publicado"), ("23:20", "pendiente"), ("23:50", "pendiente"))]}
+    run.recorrer_horarios(plan, datetime.fromisoformat(base.format("23:30")), datetime.fromisoformat(base.format("22:40")))
+    assert all(s["estado"] == "pendiente" for s in plan["slots"][1:])
+    assert plan["slots"][2]["hora"][11:16] == "23:59"
+
+
+def test_rotacion_estricta(tmp_path, monkeypatch):
+    from fbstudio import elegir
+    monkeypatch.setattr(elegir, "ESTADO", tmp_path)
+    cat = {"canales": [{"nombre": n, "videos": [{"id": f"{n}{i}", "dur": 600} for i in range(5)]} for n in "ABC"]}
+    monkeypatch.setattr(elegir, "catalogo", lambda pg, c=None: cat)
+    (tmp_path / "p").mkdir()
+    (tmp_path / "p" / "catalogo.json").write_text(__import__("json").dumps(cat))
+    vistos = []
+    for _ in range(6):
+        v = elegir.siguiente({"id": "p"})
+        elegir.marcar_usado("p", v["id"], "publicado")
+        elegir.avanzar_turno({"id": "p"}, v["canal"])
+        vistos.append(v["canal"])
+    assert vistos == list("ABCABC")
