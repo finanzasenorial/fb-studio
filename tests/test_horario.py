@@ -52,3 +52,17 @@ def test_aviso_del_horario_al_crearse(tmp_path, monkeypatch):
     assert "14:00" in enviados[0][1] and "14:40" in enviados[0][1]
     assert "Próximo video programado a las 14:00" in run.proximo_txt(plan["slots"])
     assert "medianoche" in run.proximo_txt([])
+
+
+def test_a_tiempo_no_recorre_una_hora():
+    import run
+    from datetime import datetime
+    base = "2027-01-05T{}:00-06:00"
+    plan = {"slots": [{"hora": base.format(h), "estado": e} for h, e in
+                      (("14:00", "publicado"), ("14:40", "pendiente"), ("15:20", "pendiente"))]}
+    run.recorrer_horarios(plan, datetime.fromisoformat(base.format("14:05")), datetime.fromisoformat(base.format("14:00")))
+    assert plan["slots"][1]["hora"][11:16] == "14:45" and plan["slots"][2]["hora"][11:16] == "15:25"
+    plan = {"slots": [{"hora": base.format(h), "estado": e} for h, e in
+                      (("14:00", "publicado"), ("14:40", "pendiente"), ("15:20", "pendiente"))]}
+    run.recorrer_horarios(plan, datetime.fromisoformat(base.format("14:30")), datetime.fromisoformat(base.format("14:00")))
+    assert plan["slots"][1]["hora"][11:16] == "15:30"     # salió tarde: 1 h después

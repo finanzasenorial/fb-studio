@@ -457,15 +457,20 @@ def revisar_retirados(pg, tok, dias=7):
         escribir_json(pubs_p, pubs)
 
 
-def recorrer_horarios(plan, publicado):
-    """Un retraso no es error: la siguiente publicación va 1 h después de la hora real, y las demás se recorren
-    conservando su separación (mínimo 40 min). Lo que ya no cabe antes de las 23:30 se omite sin aviso."""
+def recorrer_horarios(plan, publicado, planeada=None):
+    """Un retraso no es error. Si el video salió TARDE (más de 10 min después de su hora), la siguiente publicación
+    va 1 h después de la hora real; si salió a tiempo, solo se respeta la separación mínima (40 min).
+    Las demás se recorren conservando su separación. Lo que ya no cabe antes de las 23:30 se omite sin aviso."""
+    tarde = planeada is None or (publicado - planeada).total_seconds() > 600
     previo_plan, previo_real, primero = None, publicado, True
     for s in plan["slots"]:
         if s["estado"] != "pendiente":
             continue
         h = datetime.fromisoformat(s["hora"])
-        sep = SEP_TRAS_RETRASO if primero else max(40, (h - previo_plan).total_seconds() / 60)
+        if primero:
+            sep = SEP_TRAS_RETRASO if tarde else 40
+        else:
+            sep = max(40, (h - previo_plan).total_seconds() / 60)
         nueva = max(h, previo_real + timedelta(minutes=sep))
         previo_plan, previo_real, primero = h, nueva, False
         if nueva.hour * 60 + nueva.minute > FIN_DIA or nueva.date() != h.date():
@@ -577,7 +582,7 @@ def turno_pagina(pg, tok, cookies, now, forzar=False, solo_preparar=False):
     slot["video"] = r["video"]["id"]
     slot["informe"] = r["informe"]
     slot["publicado_en"] = ahora().isoformat(timespec="seconds")
-    recorrer_horarios(plan, ahora())
+    recorrer_horarios(plan, ahora(), datetime.fromisoformat(slot["hora"]))
     horario.guardar_plan(pid, plan)
     pend = [s for s in plan["slots"] if s["estado"] == "pendiente"]
     if r.get("aviso"):

@@ -167,6 +167,15 @@ def revision_reel(video_id, token):
         msg = e.get("message", "")
         # 100/33: el objeto ya no existe (Facebook lo quitó o se borró)
         if e.get("code") == 100 and (e.get("error_subcode") == 33 or "does not exist" in msg):
+            # Los videos largos (subidos por /videos) a veces no dejan leer esos campos aunque sigan publicados:
+            # si todavía entrega estadísticas, sigue en Facebook (no es falla).
+            try:
+                ins = requests.get(f"{G}/{video_id}/video_insights", params={"metric": "total_video_views",
+                                   "access_token": token}, timeout=60).json()
+                if "error" not in ins:
+                    return "ok", ""
+            except Exception:
+                return None, ""
             return "eliminado", "Facebook ya no lo tiene (quitado o borrado)"
         return None, msg[:120]
     st = j.get("status") or {}

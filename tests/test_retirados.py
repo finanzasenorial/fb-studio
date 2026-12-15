@@ -15,7 +15,10 @@ def test_revision_reel(monkeypatch):
     _con(monkeypatch, {"status": {"video_status": "ready"}, "published": True})
     assert publicar.revision_reel("1", "t")[0] == "ok"
     _con(monkeypatch, {"error": {"code": 100, "error_subcode": 33, "message": "Object does not exist"}})
-    assert publicar.revision_reel("1", "t")[0] == "eliminado"
+    assert publicar.revision_reel("1", "t")[0] == "eliminado"       # tampoco da estadísticas
+    resp = iter([{"error": {"code": 100, "error_subcode": 33}}, {"data": []}])
+    monkeypatch.setattr(publicar.requests, "get", lambda *a, **k: R(next(resp)))
+    assert publicar.revision_reel("1", "t")[0] == "ok"             # sigue dando estadísticas: no se quitó
     _con(monkeypatch, {"status": {"video_status": "ready"}, "published": False})
     assert publicar.revision_reel("1", "t")[0] == "bloqueado"
     _con(monkeypatch, {"status": {"video_status": "ready", "copyright_check_status": {"matches_found": True}}, "published": True})
