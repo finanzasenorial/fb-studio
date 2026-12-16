@@ -621,6 +621,9 @@ def prueba(destino, publicar_ya=False, pagina="", videos=""):
             out.mkdir(parents=True, exist_ok=True)
             try:
                 r = procesar(descargar(vid, cookies), pg, log=lambda *a: log("[prueba]", *a))
+            except ErrorDescarga as e:
+                log(f"[prueba] {vid} no se pudo descargar: {e}")
+                continue
             except ErrorCalidad as e:
                 log(f"[prueba] {vid} descartado: {e}")
                 escribir_json(out / "informe.json", {"video": vid, "descartado": str(e)})
@@ -676,5 +679,8 @@ if __name__ == "__main__":
             avisos.enviar("Falla en la nube", str(e.code))
         raise
     except Exception as e:
+        if a.prueba:   # una prueba manual no es una falla del sistema: no se avisa a Telegram ni a Muse
+            log(f"[prueba] error: {type(e).__name__}: {e}")
+            raise SystemExit(0)   # tampoco marca la corrida en rojo (GitHub no manda correo de falla)
         avisos.enviar("Falla en la nube", f"{type(e).__name__}: {e}")
         raise
