@@ -36,11 +36,21 @@ def procesar(d: dict, cfg_pagina: dict, log=print):
     log(f"CTA hablados: {len(habl)}")
 
     # CTA visuales
-    vis, aviso, zona = cta.visuales(video, t0, dur)
-    informe["cta_visuales"] = [{"ini": round(a, 1), "fin": round(b, 1), "motivo": m} for a, b, m in vis]
+    vis_todo, aviso, zona = cta.visuales(video, t0, dur)
+    util_seg = max(1.0, dur - t0)
+    vis, difum, pct_grandes = cta.repartir(vis_todo, util_seg)
+    informe["cta_visuales"] = [{"ini": round(a, 1), "fin": round(b, 1), "motivo": m, "accion": "congelar"}
+                               for a, b, m in vis]
+    informe["cta_difuminados"] = [{"ini": round(a, 1), "fin": round(b, 1), "zona": [round(z, 3) for z in c]}
+                                  for a, b, c in difum]
+    informe["pct_congelado"] = round(100 * sum(b - a for a, b, _ in vis) / util_seg, 1)
+    informe["pct_letreros_grandes"] = pct_grandes
     informe["aviso_visual"] = aviso
     informe["zona_limpiada"] = [round(z, 3) for z in zona] if zona else None
-    log(f"CTA visuales: {len(vis)} {aviso}")
+    log(f"CTA visuales: {len(vis)} congelados ({informe['pct_congelado']}%), {len(difum)} difuminados {aviso}")
+    if pct_grandes > 100 * cta.DESCARTAR:
+        raise ErrorCalidad(f"letreros grandes en {pct_grandes}% del video (más del 20 %): "
+                           f"quedaría muy congelado, se elige otro")
 
     # edición
     segs = editar.plan(t0, dur, habl, vis)
@@ -49,15 +59,16 @@ def procesar(d: dict, cfg_pagina: dict, log=print):
     png = carpeta / "plantilla.png"
     base.save(png)
     reel = carpeta / "reel.mp4"
-    editar.armar(video, png, reel, segs, zona)
+    editar.armar(video, png, reel, segs, zona, difuminar=difum)
     # control de calidad: si sale mal, se rehace sin la limpieza de letreros (lo único que puede dañar la imagen)
     problemas = calidad.revisar(video, reel, t0)
-    if problemas and (zona or vis):
+    if problemas and (zona or vis or difum):
         log(f"calidad: {'; '.join(problemas)} → se rehace sin quitar letreros en pantalla")
         informe["calidad_1"] = problemas
         segs = editar.plan(t0, dur, habl, [])
         zona = None
         informe["zona_limpiada"] = None
+        informe["cta_difuminados"] = []
         editar.armar(video, png, reel, segs, None)
         problemas = calidad.revisar(video, reel, t0)
     informe["calidad"] = problemas or "ok"

@@ -21,6 +21,10 @@ on:
         description: "Página para la prueba (ej. pagina2); vacío = la primera"
         type: string
         default: ""
+      videos:
+        description: "Prueba de edición con estos videos de YouTube (ids separados por coma)"
+        type: string
+        default: ""
 
 concurrency:
   group: fbstudio
@@ -122,7 +126,7 @@ jobs:
           AVANCE_PID=$!
           set +e
           if [ "${{ inputs.publicar_prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba" --publicar --pagina "${{ inputs.pagina }}" >> "$REG" 2>&1
-          elif [ "${{ inputs.prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba" --pagina "${{ inputs.pagina }}" >> "$REG" 2>&1
+          elif [ "${{ inputs.prueba }}" = "true" ]; then python run.py --prueba "$RUNNER_TEMP/prueba" --pagina "${{ inputs.pagina }}" --videos "${{ inputs.videos }}" >> "$REG" 2>&1
           elif [ "${{ inputs.forzar }}" = "true" ]; then python run.py --forzar >> "$REG" 2>&1; else python run.py >> "$REG" 2>&1; fi
           rc=$?
           kill $AVANCE_PID 2>/dev/null; git -C estado worktree remove --force "$AV" 2>/dev/null

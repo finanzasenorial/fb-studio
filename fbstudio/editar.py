@@ -2,7 +2,8 @@
 
 Plan de edición sobre el video descargado, desde el fin de la intro:
 - CTA hablado -> se quita el tramo (audio e imagen).
-- CTA visual -> se queda el audio y se congela el último cuadro limpio mientras dure.
+- CTA visual grande -> se queda el audio y se congela el último cuadro limpio mientras dure.
+- CTA visual chico (botón) -> se difumina esa zona mientras está en pantalla; el video sigue.
 """
 from pathlib import Path
 
@@ -106,7 +107,37 @@ def _pre(lim, ent, sal):
             f"gblur=sigma={sig}[{t}g];[{t}b][{t}g]overlay={bx}:{by}{sal}")
 
 
-def armar(video: Path, plantilla_png: Path, salida: Path, segs, zona=None, timeout=3600):
+def _difuminados(regs, w, h, ent, sal, desplazar=0.0):
+    """Difumina cada zona solo mientras su CTA está en pantalla (tiempo del video de entrada).
+    Las zonas del mismo lugar se agrupan para usar pocos filtros. Devuelve (filtro, etiqueta_salida)."""
+    grupos = {}
+    for a, b, (x0, y0, x1, y1) in regs or []:
+        a, b = a - desplazar, b - desplazar
+        if b <= 0:
+            continue
+        k = (round((x0 + x1) * 2), round((y0 + y1) * 2))
+        g = grupos.setdefault(k, {"c": [x0, y0, x1, y1], "t": []})
+        c = g["c"]
+        g["c"] = [min(c[0], x0), min(c[1], y0), max(c[2], x1), max(c[3], y1)]
+        g["t"].append((max(0.0, a), b))
+    if not grupos:
+        return None, ent
+    partes, cur = [], ent
+    for i, g in enumerate(grupos.values()):
+        x0, y0, x1, y1 = g["c"]
+        bx, by = int(x0 * w) // 2 * 2, int(y0 * h) // 2 * 2
+        bw = min(max(8, int((x1 - x0) * w) // 2 * 2), w - bx)
+        bh = min(max(8, int((y1 - y0) * h) // 2 * 2), h - by)
+        sig = max(12, int(min(bw, bh) * 0.25))
+        en = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in g["t"])
+        nxt = sal if i == len(grupos) - 1 else f"[d{i}]"
+        partes.append(f"{cur}split=2[d{i}a][d{i}b];[d{i}b]crop={bw}:{bh}:{bx}:{by},gblur=sigma={sig},"
+                      f"gblur=sigma={sig}[d{i}g];[d{i}a][d{i}g]overlay={bx}:{by}:enable='{en}'{nxt}")
+        cur = nxt
+    return ";".join(partes), sal
+
+
+def armar(video: Path, plantilla_png: Path, salida: Path, segs, zona=None, timeout=3600, difuminar=None):
     w, h, fps = video_info(video)
     audio = tiene_audio(video)
     lim = limpieza(zona, w, h)
@@ -129,7 +160,10 @@ def armar(video: Path, plantilla_png: Path, salida: Path, segs, zona=None, timeo
         a, b = segs[0][1], segs[0][2]
         inputs = ["-loop", "1", "-framerate", fpss, "-i", str(plantilla_png),
                   "-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", str(video)]
-        filtros.append(_pre(lim, "[1:v]", "[src]"))
+        f_dif, ent = _difuminados(difuminar, w, h, "[1:v]", "[dv]", desplazar=a)
+        if f_dif:
+            filtros.append(f_dif)
+        filtros.append(_pre(lim, ent, "[src]"))
         filtros.append(f"[src]{caja}[cv]")
         amap = "1:a?"
     else:
@@ -173,7 +207,10 @@ def armar(video: Path, plantilla_png: Path, salida: Path, segs, zona=None, timeo
         for start, n in sorted(loops, reverse=True):
             cadena.append(f"loop=loop={n}:size=1:start={start}")
         cadena.append(f"setpts=N/({fpss})/TB")
-        filtros.append("[1:v]" + ",".join(cadena) + "[sel]")
+        f_dif, ent = _difuminados(difuminar, w, h, "[1:v]", "[dv]")
+        if f_dif:
+            filtros.append(f_dif)
+        filtros.append(ent + ",".join(cadena) + "[sel]")
         cond = cond_audio
         filtros.append(_pre(lim, "[sel]", "[src]"))
         filtros.append(f"[src]{caja}[cv]")

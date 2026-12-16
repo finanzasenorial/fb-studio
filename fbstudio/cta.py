@@ -1,8 +1,11 @@
 """Detección de llamados a la acción (CTA).
 
 - Hablados: por los subtítulos (frase completa). Se quitan audio e imagen.
-- Visuales: botón rojo de "suscribirse" o texto en pantalla (OCR). Se congela la imagen y se
-  mantiene la narración mientras el CTA está en pantalla.
+- Visuales: botón rojo de "suscribirse" o texto en pantalla (OCR).
+  · Botón o letrero CHICO -> se difumina esa zona y el video sigue en movimiento.
+  · Letrero GRANDE -> se congela la imagen (con la narración), como máximo el 10 % del video;
+    lo que pase de ese 10 % se difumina.
+  · Si los letreros grandes ocupan más del 20 % del video, el video se descarta y se elige otro.
 """
 import json
 import re
@@ -219,12 +222,12 @@ def visuales(video, desde: float, dur: float, paso: float = 1.0):
                 motivo = motivo or f"texto «{words[0][0]}»"
                 boxes += [b for _, b in words]
         if motivo:
-            marcas.append((t, motivo))
+            marcas.append((t, motivo, boxes))
             cajas += boxes
     aviso = "" if TESS else "sin OCR (solo botón rojo)"
     # cobertura real: los huecos de menos de 4 s cuentan como letrero (el lector no ve todos los cuadros)
     cubierto, ini, prev = 0.0, None, None
-    for t, _ in marcas:
+    for t, *_ in marcas:
         if ini is None:
             ini = prev = t
         elif t - prev <= 4.0:
@@ -257,10 +260,50 @@ def visuales(video, desde: float, dur: float, paso: float = 1.0):
     # juntar cuadros seguidos en intervalos; margen amplio porque las animaciones
     # (barra blanca, logo, botón) empiezan antes y terminan después de lo que el lector reconoce
     out = []
-    for t, m in marcas:
+    for t, m, boxes in marcas:
         a, b = max(desde, t - 4.0), min(dur, t + paso + 2.5)
         if out and a <= out[-1][1]:
-            out[-1] = (out[-1][0], b, out[-1][2])
+            out[-1][1] = b
+            out[-1][3] += boxes
         else:
-            out.append((a, b, m))
-    return out, aviso, None
+            out.append([a, b, m, list(boxes)])
+    res = []
+    for a, b, m, boxes in out:
+        caja = None
+        if boxes:
+            x = np.array(boxes, dtype=float)
+            x0, y0, x1, y1 = x[:, 0].min(), x[:, 1].min(), x[:, 2].max(), x[:, 3].max()
+            # margen para la animación del botón (crece, aparece la campana o el pulgar)
+            mw, mh = (x1 - x0) * 0.3 + 10, (y1 - y0) * 0.3 + 8
+            caja = (max(0, x0 - mw) / W, max(0, y0 - mh) / H, min(W, x1 + mw) / W, min(H, y1 + mh) / H)
+        res.append((a, b, m, caja))
+    return res, aviso, None
+
+
+CONGELAR_MAX = 0.10   # nunca se congela más del 10 % del video
+DESCARTAR = 0.20      # si los letreros grandes ocupan más del 20 %, el video se descarta
+
+
+def es_chica(caja):
+    return bool(caja) and (caja[2] - caja[0]) * (caja[3] - caja[1]) <= ZONA_MAX \
+        and (caja[2] - caja[0]) <= 0.6 and (caja[3] - caja[1]) <= 0.45
+
+
+def repartir(vis, seg_utiles):
+    """Decide qué CTA visual se difumina y cuál se congela.
+
+    Devuelve (congelar [(a, b, motivo)], difuminar [(a, b, caja)], pct_grandes)."""
+    difuminar, grandes = [], []
+    for a, b, m, *r in vis:
+        caja = r[0] if r else None
+        (difuminar if es_chica(caja) else grandes).append((a, b, m, caja))
+    difuminar = [(a, b, c) for a, b, m, c in difuminar]
+    pct = 100 * sum(b - a for a, b, *_ in grandes) / max(1.0, seg_utiles)
+    congelar, usado = [], 0.0
+    for a, b, m, caja in grandes:
+        if usado + (b - a) <= CONGELAR_MAX * seg_utiles or not caja:
+            congelar.append((a, b, m))
+            usado += b - a
+        else:
+            difuminar.append((a, b, caja))
+    return congelar, sorted(difuminar), round(pct, 1)

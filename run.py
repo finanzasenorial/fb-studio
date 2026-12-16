@@ -599,7 +599,7 @@ def turno_pagina(pg, tok, cookies, now, forzar=False, solo_preparar=False):
     shutil.rmtree(r["imagen"].parent, ignore_errors=True)
 
 
-def prueba(destino, publicar_ya=False, pagina=""):
+def prueba(destino, publicar_ya=False, pagina="", videos=""):
     """Baja y edita un video de una página (la primera si no se indica). Con publicar_ya, además lo publica ya."""
     pgs = leer_json(CONFIG / "paginas.json", [])
     pg = next((x for x in pgs if x["id"] == pagina), pgs[0])
@@ -610,6 +610,23 @@ def prueba(destino, publicar_ya=False, pagina=""):
         if not tok:
             raise SystemExit("Falta la clave de Facebook de esta página")
     cookies = cookies_file()
+    if videos and not publicar_ya:      # prueba de edición con videos concretos (no publica)
+        for vid in [x.strip() for x in videos.split(",") if x.strip()]:
+            log(f"[prueba] video {vid}")
+            out = Path(destino) / vid
+            out.mkdir(parents=True, exist_ok=True)
+            try:
+                r = procesar(descargar(vid, cookies), pg, log=lambda *a: log("[prueba]", *a))
+            except ErrorCalidad as e:
+                log(f"[prueba] {vid} descartado: {e}")
+                escribir_json(out / "informe.json", {"video": vid, "descartado": str(e)})
+                continue
+            shutil.copy2(r["reel"], out / "reel.mp4")
+            escribir_json(out / "informe.json", {"video": vid, **r["informe"]})
+            i = r["informe"]
+            log(f"[prueba] {vid}: congelado {i['pct_congelado']}%, difuminados {len(i['cta_difuminados'])}, "
+                f"calidad {i['calidad']}")
+        return
     v = elegir.siguiente(pg, cookies, set())
     log(f"[prueba] video {v['id']} ({v['canal']})")
     d = descargar(v["id"], cookies)
@@ -640,10 +657,11 @@ if __name__ == "__main__":
     ap.add_argument("--prueba", help="bajar y editar 1 video y dejarlo en esta carpeta (no publica)")
     ap.add_argument("--publicar", action="store_true", help="con --prueba: publicarlo ya en la página")
     ap.add_argument("--pagina", default="", help="con --prueba: id de la página (ej. pagina2)")
+    ap.add_argument("--videos", default="", help="con --prueba: ids de YouTube separados por coma")
     a = ap.parse_args()
     try:
         if a.prueba:
-            prueba(a.prueba, publicar_ya=a.publicar, pagina=a.pagina)
+            prueba(a.prueba, publicar_ya=a.publicar, pagina=a.pagina, videos=a.videos)
         else:
             tick(forzar=a.forzar, solo_preparar=a.solo_preparar)
             if avisos.FALLAS_TURNO:   # error real: la corrida queda en rojo (GitHub también avisa por correo)
