@@ -610,6 +610,10 @@ def prueba(destino, publicar_ya=False, pagina="", videos=""):
         if not tok:
             raise SystemExit("Falta la clave de Facebook de esta página")
     cookies = cookies_file()
+    with RED:   # igual que el turno real: descarga por Oracle con cookies recién sacadas
+        if not os.environ.get("YT_PROXY"):
+            abrir_tunel()
+        cookies = cookies_nuevas(cookies)
     if videos and not publicar_ya:      # prueba de edición con videos concretos (no publica)
         for vid in [x.strip() for x in videos.split(",") if x.strip()]:
             log(f"[prueba] video {vid}")
