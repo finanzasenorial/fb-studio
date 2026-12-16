@@ -60,8 +60,22 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-spa tesseract-ocr-eng > /dev/null
-          curl -sL https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz | tar -xJ -C /opt
-          echo "/opt/ffmpeg-master-latest-linux64-gpl/bin" >> "$GITHUB_PATH"
+          # ffmpeg con 3 fuentes de respaldo (si una cambia o falla, se usa la siguiente)
+          instalar_ffmpeg() {
+            mkdir -p /opt/ff && cd /opt/ff || return 1
+            URL=$(curl -s -H "Authorization: Bearer ${{ github.token }}" https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest \
+                  | grep -o '"browser_download_url": *"[^"]*linux64-gpl\.tar\.xz"' | grep -v shared | head -1 | cut -d'"' -f4)
+            if [ -n "$URL" ] && curl -sfL "$URL" -o f.tar.xz && tar -xJf f.tar.xz; then echo "ffmpeg: BtbN"; return 0; fi
+            rm -rf /opt/ff/*
+            if curl -sfL https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz -o f.tar.xz && tar -xJf f.tar.xz; then echo "ffmpeg: johnvansickle"; return 0; fi
+            rm -rf /opt/ff/*
+            sudo apt-get install -y -qq ffmpeg > /dev/null && echo "ffmpeg: apt" && return 0
+            return 1
+          }
+          instalar_ffmpeg
+          BIN=$(dirname "$(find /opt/ff -type f -name ffmpeg -perm -u+x | head -1)")
+          [ -n "$BIN" ] && [ "$BIN" != "." ] && echo "$BIN" >> "$GITHUB_PATH"
+          cd "$GITHUB_WORKSPACE"
           pip install -q -r requirements.txt
 
       - name: Trabajo del turno
