@@ -59,7 +59,7 @@ jobs:
 
       - name: Copia guardada de herramientas
         id: copia
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             /opt/ff
