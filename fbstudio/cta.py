@@ -2,8 +2,8 @@
 
 - Hablados: por los subtítulos (frase completa). Se quitan audio e imagen.
 - Visuales: botón rojo de "suscribirse" o texto en pantalla (OCR).
-  · Botón o letrero CHICO -> se difumina esa zona y el video sigue en movimiento.
-  · Letrero GRANDE -> se congela la imagen (con la narración), como máximo el 10 % del video;
+  · Botón, barra o letrero (hasta ~1/3 del cuadro) -> se difumina esa zona y el video sigue en movimiento.
+  · Letrero que tapa más de 1/3 del cuadro -> se congela la imagen (con la narración), como máximo el 10 % del video;
     lo que pase de ese 10 % se difumina.
   · Si los letreros grandes ocupan más del 20 % del video, el video se descarta y se elige otro.
 """
@@ -17,14 +17,34 @@ import numpy as np
 
 from .util import correr, ffmpeg
 
-FUERTES = [
-    "suscri*", "subscri*", "campanita", "activa las notificaciones", "dale like", "deja tu like", "me gusta al video",
+# ---------------------------------------------------------------------------------------------
+# VOCABULARIO DE CTA (español e inglés). Regla del usuario: todo llamado a suscribirse, dar like,
+# comentar, compartir o activar la campana se quita, en cualquier canal (también canales nuevos).
+# Para agregar una forma nueva basta con sumarla a estas listas.
+# «suscribía», «suscritas», «el acuerdo suscrito» NO cuentan: son palabras de noticia, no llamados.
+# ---------------------------------------------------------------------------------------------
+SUSCRIBE = [
+    # español
+    "suscribete", "suscribanse", "suscribase", "suscribirte", "suscribirse", "suscribete al", "suscribete a",
+    "suscribir al canal", "suscribirte al", "suscribanse al", "suscribete ya", "suscribete ahora",
+    "subscribete", "subscribanse", "subscribirse", "subscribirte",          # con b, como lo escriben algunos
+    # inglés
+    "subscribe", "subscribed", "subscribe now", "hit subscribe", "like and subscribe", "please subscribe",
+    "subscribe to", "subscribe for",
+]
+FUERTES = SUSCRIBE + [
+    "estas suscrito", "estas suscrita", "no estas suscrit*", "campanita", "activa las notificaciones",
+    "activa la campana", "toca la campana", "dale a la campana", "dale like", "deja tu like", "dale me gusta",
+    "regalame un like", "me gusta al video",
     "deja tu comentario", "dejanos tu comentario", "deja un comentario", "dejanos un comentario",
     "en los comentarios", "en la caja de comentarios", "comenta abajo", "comentalo", "comenta si", "comenta que",
     "comenta de donde", "comparte este video", "compartelo", "de donde nos ves", "desde donde nos ves",
     "super chat", "superchat", "membresia", "unete al canal", "nuestro canal", "mi canal",
     "bienvenidos al canal", "bienvenidos a este canal", "gracias por ver", "nos vemos en el proximo video",
-    "subscribe", "like the video", "in the comments", "leave a comment",
+    # inglés
+    "like the video", "like this video", "hit the like", "smash the like", "hit the bell", "ring the bell",
+    "turn on notifications", "in the comments", "leave a comment", "comment below", "let me know in the comments",
+    "share this video", "join the channel", "thanks for watching", "see you in the next video",
 ]
 DEBILES = [
     "dejame", "dejanos", "deja tu", "activa", "like", "cuentanos", "dinos", "escribe", "comparte", "apoya",
@@ -32,9 +52,39 @@ DEBILES = [
     "link", "enlace", "descripcion", "haz clic", "haz click", "da clic", "pulsa", "toca", "boton", "canal", "video",
     "siguenos", "sigueme", "redes", "instagram", "tiktok", "facebook", "share", "follow", "bell",
 ]
-# Palabras que, vistas en pantalla, cuentan como CTA visual
-VISUALES = ["suscri*", "subscri*", "campanita", "notificaciones", "dale like", "like", "comenta*", "comparte*",
-            "activa la campana", "share", "comment*"]
+# Palabras que, vistas en pantalla, cuentan como CTA visual (se difuminan)
+VISUALES = SUSCRIBE + [
+    "suscrito", "suscrita", "suscribirme", "campanita", "campana", "notificaciones", "dale like", "like",
+    "me gusta", "comenta*", "comparte*", "activa la campana", "cuentame",
+    "share", "comment*", "notifications", "bell",
+]
+# Palabras clave sueltas que el lector de texto a veces lee con una letra mal (SUSCR1BETE, SUSCRIBETEI…):
+# se aceptan con 1 o 2 letras de diferencia.
+CLAVES_TOLERANTES = ["suscribete", "suscribanse", "suscribirse", "suscribirte", "suscrito", "subscribe",
+                     "subscribed", "comentarios", "notificaciones"]
+
+
+def _distancia(a, b, tope=3):
+    if abs(len(a) - len(b)) >= tope:
+        return tope
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+def parecida(palabra: str):
+    """Clave CTA parecida a una palabra leída en pantalla (tolera 1 letra mal; 2 en palabras largas)."""
+    w = norm(palabra).strip()
+    if len(w) < 6:
+        return None
+    for k in CLAVES_TOLERANTES:
+        if _distancia(w, k) <= (2 if len(k) >= 10 else 1):
+            return k
+    return None
 
 
 def norm(s: str) -> str:
@@ -163,12 +213,13 @@ def _langs():
 
 
 def _ocr_cajas(frame_png: bytes):
-    """Palabras CTA vistas en el cuadro: [(palabra, (x0, y0, x1, y1))]."""
+    """CTA vistos en el cuadro: [(palabra, (x0, y0, x1, y1))]. La caja es el RENGLÓN completo donde aparece
+    la palabra (así se difumina «Escríbelo en los comentarios» entero, no solo «comentarios»)."""
     if not TESS:
         return []
     r = subprocess.run([TESS, "stdin", "stdout", "-l", _langs(), "--psm", "11", "tsv"],
                        input=frame_png, capture_output=True, timeout=60)
-    out = []
+    renglones, claves = {}, {}
     for line in r.stdout.decode("utf-8", "replace").splitlines()[1:]:
         c = line.split("\t")
         if len(c) < 12 or not c[11].strip():
@@ -177,13 +228,53 @@ def _ocr_cajas(frame_png: bytes):
             conf = float(c[10])
         except ValueError:
             continue
-        if conf < 50:
-            continue
-        k = _first(norm(c[11]), KV)
-        if k:
-            x, y, w, h = map(int, c[6:10])
-            out.append((k, (x, y, x + w, y + h)))
+        x, y, w, h = map(int, c[6:10])
+        key = (c[2], c[3], c[4])          # bloque, párrafo, renglón
+        renglones.setdefault(key, []).append((x, y, x + w, y + h, c[11]))
+        if conf >= 50:
+            k = _first(norm(c[11]), KV) or parecida(c[11])
+            if k:
+                claves.setdefault(key, k)
+    # frases de dos o más palabras («dale like», «comment below»): se buscan en el renglón entero
+    for key, ws in renglones.items():
+        if key not in claves:
+            k = _first(norm(" ".join(w[4] for w in ws)), KV)
+            if k and " " in k:
+                claves[key] = k
+    out = []
+    for key, k in claves.items():
+        ws = renglones[key]
+        out.append((k, (min(w[0] for w in ws), min(w[1] for w in ws), max(w[2] for w in ws), max(w[3] for w in ws))))
     return out
+
+
+def _barra(frame, caja):
+    """Si el letrero está dentro de una barra o recuadro de color parejo (barra de suscripción, cuadro de
+    subtítulo), devuelve la caja de la barra completa: logo, nombre, 👍 y 🔔 incluidos."""
+    h, w = frame.shape[:2]
+    x0, y0, x1, y1 = map(int, caja)
+    ya, yb = max(0, y0 - 3), min(h - 1, y1 + 2)
+    f = frame.astype(int)
+    ref = np.median(np.concatenate([f[ya, x0:x1], f[yb, x0:x1]]), axis=0)
+    def igual(x):
+        return np.abs(f[ya, x] - ref).sum() < 60 and np.abs(f[yb, x] - ref).sum() < 60
+    pareja = np.mean([igual(x) for x in range(x0, x1)]) if x1 > x0 else 0
+    if pareja < 0.6:
+        return caja                   # no hay barra pareja alrededor
+    def recorrer(x, paso):
+        ultimo, fallos = x, 0
+        while 0 <= x < w and fallos <= 14:
+            if igual(x):
+                ultimo, fallos = x, 0
+            else:
+                fallos += 1
+            x += paso
+        return ultimo
+    # + un margen para el logo redondo de la orilla (rompe el color parejo de la barra)
+    bx0, bx1 = max(0, recorrer(x0 - 1, -1) - int(0.04 * w)), min(w, recorrer(x1, 1) + int(0.04 * w))
+    # la barra es un poco más alta que el texto (logo redondo, campana)
+    alto = y1 - y0
+    return (bx0, max(0, int(y0 - 0.5 * alto)), bx1, min(h, int(y1 + 0.5 * alto)))
 
 
 def _dice_cta(frame, caja):
@@ -200,7 +291,8 @@ def _dice_cta(frame, caja):
         img.save(bio, "PNG")
         r = subprocess.run([TESS, "stdin", "stdout", "-l", _langs(), "--psm", "6"],
                            input=bio.getvalue(), capture_output=True, timeout=60)
-        if _first(norm(r.stdout.decode("utf-8", "replace")), KV):
+        txt = r.stdout.decode("utf-8", "replace")
+        if _first(norm(txt), KV) or any(parecida(w) for w in txt.split()):
             return True
     return False
 
@@ -234,14 +326,22 @@ def visuales(video, desde: float, dur: float, paso: float = 1.0):
         if caja and TESS and not _dice_cta(f, caja):
             caja = None   # algo rojo (bandera, flecha, ropa) que no dice «suscribirse»: no es el botón
         if caja:
-            motivo, boxes = "botón de suscribirse", [caja]
+            # el botón casi siempre va dentro de una barra (logo + nombre + 👍 a la izquierda, 🔔 a la derecha):
+            # se difumina la barra completa, no solo el botón
+            ancha = _barra(f, caja)
+            if ancha == caja:     # sin barra pareja: margen fijo para logo/👍 (izquierda) y 🔔 (derecha)
+                x0, y0, x1, y1 = caja
+                bw, bh = x1 - x0, y1 - y0
+                ancha = (max(0, int(x0 - 1.7 * bw)), max(0, int(y0 - 0.35 * bh)),
+                         min(W, int(x1 + 0.6 * bw)), min(H, int(y1 + 0.35 * bh)))
+            motivo, boxes = "botón de suscribirse", [ancha]
         if TESS:
             bio = io.BytesIO()
             Image.fromarray(f).save(bio, "PNG")
             words = _ocr_cajas(bio.getvalue())
             if words:
                 motivo = motivo or f"texto «{words[0][0]}»"
-                boxes += [b for _, b in words]
+                boxes += [_barra(f, b) for _, b in words]
         if motivo:
             marcas.append((t, motivo, boxes))
             cajas += boxes
@@ -290,14 +390,21 @@ def visuales(video, desde: float, dur: float, paso: float = 1.0):
             out.append([a, b, m, list(boxes)])
     res = []
     for a, b, m, boxes in out:
-        caja = None
-        if boxes:
-            x = np.array(boxes, dtype=float)
-            x0, y0, x1, y1 = x[:, 0].min(), x[:, 1].min(), x[:, 2].max(), x[:, 3].max()
-            # margen para la animación del botón (crece, aparece la campana o el pulgar)
-            mw, mh = (x1 - x0) * 0.3 + 10, (y1 - y0) * 0.3 + 8
-            caja = (max(0, x0 - mw) / W, max(0, y0 - mh) / H, min(W, x1 + mw) / W, min(H, y1 + mh) / H)
-        res.append((a, b, m, caja))
+        # cada letrero por separado (p. ej. botón arriba a la izquierda + barra al centro = 2 zonas, no una gigante)
+        grupos = []
+        for bx in sorted(boxes):
+            for g in grupos:
+                if bx[0] <= g[2] + 8 and bx[2] >= g[0] - 8 and bx[1] <= g[3] + 4 and bx[3] >= g[1] - 4:
+                    g[:] = [min(g[0], bx[0]), min(g[1], bx[1]), max(g[2], bx[2]), max(g[3], bx[3])]
+                    break
+            else:
+                grupos.append(list(bx))
+        cajas = []
+        for x0, y0, x1, y1 in grupos:
+            # margen para la animación (el botón crece, aparecen la campana o el pulgar)
+            mw, mh = (x1 - x0) * 0.15 + 8, (y1 - y0) * 0.25 + 6
+            cajas.append((max(0, x0 - mw) / W, max(0, y0 - mh) / H, min(W, x1 + mw) / W, min(H, y1 + mh) / H))
+        res.append((a, b, m, cajas))
     return res, aviso, None
 
 
@@ -305,9 +412,13 @@ CONGELAR_MAX = 0.10   # nunca se congela más del 10 % del video
 DESCARTAR = 0.20      # si los letreros grandes ocupan más del 20 %, el video se descarta
 
 
+DIFUMINAR_MAX = 0.35  # regla del usuario: siempre difuminar. Solo se congela si el letrero tapa más de ~1/3 del cuadro
+
+
 def es_chica(caja):
-    return bool(caja) and (caja[2] - caja[0]) * (caja[3] - caja[1]) <= ZONA_MAX \
-        and (caja[2] - caja[0]) <= 0.6 and (caja[3] - caja[1]) <= 0.45
+    """¿Se puede difuminar sin arruinar la imagen? (barras de suscripción, botones, etiquetas, subtítulos)."""
+    return bool(caja) and (caja[2] - caja[0]) * (caja[3] - caja[1]) <= DIFUMINAR_MAX \
+        and (caja[3] - caja[1]) <= 0.5
 
 
 def repartir(vis, seg_utiles):
@@ -316,15 +427,19 @@ def repartir(vis, seg_utiles):
     Devuelve (congelar [(a, b, motivo)], difuminar [(a, b, caja)], pct_grandes)."""
     difuminar, grandes = [], []
     for a, b, m, *r in vis:
-        caja = r[0] if r else None
-        (difuminar if es_chica(caja) else grandes).append((a, b, m, caja))
-    difuminar = [(a, b, c) for a, b, m, c in difuminar]
+        cajas = r[0] if r else []
+        if cajas and not isinstance(cajas, list):
+            cajas = [cajas]
+        if cajas and all(es_chica(c) for c in cajas):
+            difuminar += [(a, b, c) for c in cajas]
+        else:
+            grandes.append((a, b, m, cajas))
     pct = 100 * sum(b - a for a, b, *_ in grandes) / max(1.0, seg_utiles)
     congelar, usado = [], 0.0
-    for a, b, m, caja in grandes:
-        if usado + (b - a) <= CONGELAR_MAX * seg_utiles or not caja:
+    for a, b, m, cajas in grandes:
+        if usado + (b - a) <= CONGELAR_MAX * seg_utiles or not cajas:
             congelar.append((a, b, m))
             usado += b - a
         else:
-            difuminar.append((a, b, caja))
+            difuminar += [(a, b, c) for c in cajas]
     return congelar, sorted(difuminar), round(pct, 1)

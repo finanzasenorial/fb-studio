@@ -18,7 +18,7 @@ def test_grande_se_congela_hasta_10():
     assert len(cong) == 2 and len(dif) == 2 and pct == 16.0
 
 
-def test_zona_pantalla_completa_no_es_chica():
+def test_zona_pantalla_completa_no_es_chica():  # >1/3 del cuadro se congela
     assert not cta.es_chica((0.0, 0.0, 1.0, 1.0))
     assert cta.es_chica(CHICA)
 

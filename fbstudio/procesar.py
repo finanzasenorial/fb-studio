@@ -45,6 +45,10 @@ def procesar(d: dict, cfg_pagina: dict, log=print):
                                   for a, b, c in difum]
     informe["pct_congelado"] = round(100 * sum(b - a for a, b, _ in vis) / util_seg, 1)
     informe["pct_letreros_grandes"] = pct_grandes
+    # para el análisis: «suscríbete» hablado sin nada detectado en pantalla cerca (±8 s). Si un canal acumula
+    # muchos, puede tener una forma visual nueva que todavía no se reconoce.
+    informe["hablados_sin_visual"] = [round(a, 1) for a, b, _ in habl
+                                      if not any(va - 8 <= a <= vb + 8 for va, vb, *_ in vis_todo)]
     informe["aviso_visual"] = aviso
     informe["zona_limpiada"] = [round(z, 3) for z in zona] if zona else None
     log(f"CTA visuales: {len(vis)} congelados ({informe['pct_congelado']}%), {len(difum)} difuminados {aviso}")
