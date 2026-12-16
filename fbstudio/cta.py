@@ -186,6 +186,25 @@ def _ocr_cajas(frame_png: bytes):
     return out
 
 
+def _dice_cta(frame, caja):
+    """¿El botón rojo de verdad dice «suscribirse» (o like, campana…)? Lee solo ese recuadro, ampliado."""
+    from PIL import Image
+    import io
+    x0, y0, x1, y1 = caja
+    h, w = frame.shape[:2]
+    mx, my = (x1 - x0) // 6 + 2, (y1 - y0) // 4 + 2
+    rec = frame[max(0, y0 - my):min(h, y1 + my), max(0, x0 - mx):min(w, x1 + mx)]
+    im = Image.fromarray(rec).resize((rec.shape[1] * 4, rec.shape[0] * 4))
+    for img in (im, Image.fromarray(255 - np.asarray(im))):   # texto blanco sobre rojo: también invertido
+        bio = io.BytesIO()
+        img.save(bio, "PNG")
+        r = subprocess.run([TESS, "stdin", "stdout", "-l", _langs(), "--psm", "6"],
+                           input=bio.getvalue(), capture_output=True, timeout=60)
+        if _first(norm(r.stdout.decode("utf-8", "replace")), KV):
+            return True
+    return False
+
+
 ZONA_MAX = 0.18   # nunca se difumina más del 18 % del cuadro
 
 
@@ -212,6 +231,8 @@ def visuales(video, desde: float, dur: float, paso: float = 1.0):
         t = desde + i * paso
         motivo, boxes = None, []
         caja = _boton_rojo(f)
+        if caja and TESS and not _dice_cta(f, caja):
+            caja = None   # algo rojo (bandera, flecha, ropa) que no dice «suscribirse»: no es el botón
         if caja:
             motivo, boxes = "botón de suscribirse", [caja]
         if TESS:
