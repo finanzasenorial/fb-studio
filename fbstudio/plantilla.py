@@ -39,7 +39,17 @@ def _wrap(draw, text, font, max_w):
     return lines
 
 
+def limpiar_titulo(t: str) -> str:
+    """Quita emojis y símbolos que la letra del título no tiene (salían como cuadritos «□»)."""
+    import re
+    import unicodedata
+    t = "".join(c for c in (t or "") if ord(c) <= 0xFFFF and unicodedata.category(c) not in ("So", "Cs", "Co", "Mn", "Cf")
+                or c in "¡¿")
+    return re.sub(r"\s+", " ", t).strip()
+
+
 def _fit_title(draw, title, box_w, box_h):
+    title = limpiar_titulo(title)
     size = 76
     while size > 22:
         f = _font(size)
