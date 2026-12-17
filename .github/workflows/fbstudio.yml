@@ -70,8 +70,9 @@ jobs:
             /opt/deno
             /opt/aptc
             /opt/ruedas
-          key: herramientas-v1-${{ steps.semana.outputs.s }}
-          restore-keys: herramientas-v1-
+            /opt/whisper
+          key: herramientas-v2-${{ steps.semana.outputs.s }}
+          restore-keys: herramientas-v2-
 
       - name: Herramientas
         env:
@@ -80,6 +81,7 @@ jobs:
 
       - name: Trabajo del turno
         env:
+          FBS_WHISPER_DIR: /opt/whisper
           YT_COOKIES_RESPALDO: ${{ secrets.YT_COOKIES }}
           COOKIES_KEY: ${{ secrets.COOKIES_KEY }}
           ORACLE_KEY: ${{ secrets.ORACLE_KEY }}

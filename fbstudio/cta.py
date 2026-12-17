@@ -33,6 +33,21 @@ SUSCRIBE = [
     "subscribe to", "subscribe for",
 ]
 FUERTES = SUSCRIBE + [
+    # like / me gusta
+    "dale a me gusta", "dale me gusta", "denle me gusta", "denle a me gusta", "dale like", "denle like", "dales like",
+    "regalame un like", "regalanos un like", "un like", "tu like", "su like", "manita arriba", "pulgar arriba",
+    "deja tu me gusta", "dejen su like", "dejen su me gusta",
+    # comentarios
+    "dejen un comentario", "dejen sus comentarios", "dejame un comentario", "dejame tu comentario",
+    "dejame en los comentarios", "leo los comentarios", "te leo en los comentarios", "los leo en los comentarios",
+    "escribelo en los comentarios", "escribeme en los comentarios", "cuentame en los comentarios",
+    "cuentanos en los comentarios", "dime en los comentarios", "diganme en los comentarios", "comentenlo",
+    "comenten abajo", "comenta aqui", "comenten aqui", "escribe en los comentarios", "escriban en los comentarios",
+    # campana / notificaciones
+    "activa la campanita", "activen la campanita", "activa la campana", "activen la campana", "campana de notificaciones",
+    "activen las notificaciones", "activa las notificaciones", "toca la campanita", "tocale a la campanita",
+    # compartir
+    "compartelo", "compartanlo", "compartan este video", "comparte este video", "comparte el video",
     "estas suscrito", "estas suscrita", "no estas suscrit*", "campanita", "activa las notificaciones",
     "activa la campana", "toca la campana", "dale a la campana", "dale like", "deja tu like", "dale me gusta",
     "regalame un like", "me gusta al video",
@@ -47,6 +62,11 @@ FUERTES = SUSCRIBE + [
     "share this video", "join the channel", "thanks for watching", "see you in the next video",
 ]
 DEBILES = [
+    # frases que acompañan al CTA («si te gusta este contenido…», «nos ayudas muchísimo»)
+    "si te gusta", "si te gusto", "si te esta gustando", "si esto te resulta util", "si te sirvio", "si quieres ver mas",
+    "si quieren ver mas", "no olvides", "no olviden", "nos ayudas", "nos ayuda mucho", "me ayudas", "apoya al canal",
+    "apoyen al canal", "para mas videos", "para que no te pierdas", "para no perderte", "para no perderse",
+    "en este canal", "a este canal", "al canal", "gracias por", "nos vemos",
     "dejame", "dejanos", "deja tu", "activa", "like", "cuentanos", "dinos", "escribe", "comparte", "apoya",
     "comenta", "comentario", "comentarios", "este canal", "notificaciones",
     "link", "enlace", "descripcion", "haz clic", "haz click", "da clic", "pulsa", "toca", "boton", "canal", "video",
@@ -124,43 +144,74 @@ def map_sb(t, segs):
     return t - shift
 
 
-def hablados(subs_path, sb_segs):
-    """Intervalos [(ini, fin, texto)] en el tiempo del video descargado."""
-    data = json.loads(open(subs_path, encoding="utf-8").read())
-    frases = []
+def _palabras(data):
+    """Palabras con su tiempo [(ini, fin, texto)] desde los subtítulos json3 (tiempo por palabra si lo hay)."""
+    pal = []
     for ev in data.get("events") or []:
         segs = ev.get("segs")
         if not segs:
             continue
-        text = re.sub(r"\s+", " ", "".join(s.get("utf8", "") for s in segs)).strip()
-        if not text:
-            continue
-        st = ev.get("tStartMs", 0) / 1000.0
-        en = st + ev.get("dDurationMs", 0) / 1000.0
-        p = norm(text)
-        frases.append({"S": st, "E": en, "T": text, "F": _first(p, KF), "D": _first(p, KD), "tag": None})
-    fuertes = [f for f in frases if f["F"]]
-    for f in frases:
-        if f["F"]:
-            f["tag"] = f["F"]
-        elif f["D"]:
-            for g in fuertes:
-                gap = max(0.0, max(f["S"], g["S"]) - min(f["E"], g["E"]))
-                if gap < 3:
-                    f["tag"] = f["D"] + "+" + g["F"]
-                    break
+        t0 = ev.get("tStartMs", 0) / 1000.0
+        fin_ev = t0 + ev.get("dDurationMs", 0) / 1000.0
+        piezas = [(t0 + s.get("tOffsetMs", 0) / 1000.0, s.get("utf8", "")) for s in segs]
+        for k, (t, txt) in enumerate(piezas):
+            if not txt.strip():
+                continue
+            fin = piezas[k + 1][0] if k + 1 < len(piezas) else fin_ev
+            pal.append([t, max(fin, t + 0.1), txt.strip()])
+    pal.sort(key=lambda p: p[0])
+    for k in range(len(pal) - 1):          # una palabra no se encima con la siguiente
+        pal[k][1] = min(pal[k][1], max(pal[k][0] + 0.1, pal[k + 1][0]))
+    return pal
+
+
+def _oraciones(pal):
+    """Agrupa palabras en oraciones (por puntuación o pausas largas)."""
+    out, cur = [], []
+    for k, (a, b, t) in enumerate(pal):
+        if cur and (t[:1] in "¿¡" or a - cur[-1][1] > 1.2):
+            out.append(cur)
+            cur = []
+        cur.append((a, b, t))
+        if t[-1:] in ".!?…" and not re.match(r"^\d+\.$", t):
+            out.append(cur)
+            cur = []
+    if cur:
+        out.append(cur)
+    return [{"S": o[0][0], "E": o[-1][1], "T": " ".join(w[2] for w in o), "n": len(o)} for o in out]
+
+
+def hablados(subs_path, sb_segs):
+    """CTA dichos en voz (like, suscribirse, comentar, campana, compartir). Se corta la ORACIÓN completa.
+
+    Intervalos [(ini, fin, texto)] en el tiempo del video descargado."""
+    data = json.loads(open(subs_path, encoding="utf-8").read())
+    ors = _oraciones(_palabras(data))
+    for o in ors:
+        p = norm(o["T"])
+        o["F"], o["D"] = _first(p, KF), _first(p, KD)
+        o["cta"] = bool(o["F"])
+    # frases de acompañamiento cortas pegadas a un CTA («Si te gusta este contenido,» / «nos ayudas muchísimo.»)
+    for _ in range(2):
+        for k, o in enumerate(ors):
+            if o["cta"] or not o["D"] or o["n"] > 14:
+                continue
+            vec = [ors[x] for x in (k - 1, k + 1) if 0 <= x < len(ors) and ors[x]["cta"]]
+            if any(max(0.0, max(o["S"], v["S"]) - min(o["E"], v["E"])) < 2.0 for v in vec):
+                o["cta"] = True
     merged = []
-    for f in sorted((f for f in frases if f["tag"]), key=lambda f: f["S"]):
-        if merged and f["S"] - merged[-1]["E"] < 1.0:
-            merged[-1]["E"] = max(merged[-1]["E"], f["E"])
-            if f["T"] not in merged[-1]["T"]:
-                merged[-1]["T"] += " / " + f["T"]
+    for o in ors:
+        if not o["cta"]:
+            continue
+        if merged and o["S"] - merged[-1]["E"] < 1.5:
+            merged[-1]["E"] = max(merged[-1]["E"], o["E"])
+            merged[-1]["T"] += " / " + o["T"]
         else:
-            merged.append({"S": f["S"], "E": f["E"], "T": f["T"]})
+            merged.append({"S": o["S"], "E": o["E"], "T": o["T"]})
     out = []
     for m in merged:
-        a = map_sb(m["S"] - 0.3, sb_segs)
-        b = map_sb(m["E"] + 0.3, sb_segs)
+        a = map_sb(m["S"] - 0.15, sb_segs)
+        b = map_sb(m["E"] + 0.25, sb_segs)
         a = a if a is not None else map_sb(m["S"], sb_segs)
         b = b if b is not None else map_sb(m["E"], sb_segs)
         if a is None or b is None or b <= 0:

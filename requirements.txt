@@ -6,3 +6,4 @@ requests
 tzdata
 openpyxl
 cryptography
+faster-whisper

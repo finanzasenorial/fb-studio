@@ -27,6 +27,15 @@ def procesar(d: dict, cfg_pagina: dict, log=print):
 
     # CTA hablados
     habl = []
+    if not d.get("subs"):
+        # sin subtítulos de YouTube: la app saca su propio transcript del audio (los CTA hablados SIEMPRE se buscan)
+        try:
+            from .transcribir import transcribir
+            p = transcribir(video, carpeta / "propio.json3", log=log)
+            d["subs"] = {"path": p, "lang": "es", "origen": "propio"}
+        except Exception as e:
+            log(f"no se pudo sacar el transcript propio: {e}")
+    informe["transcript"] = (d.get("subs") or {}).get("origen", "ninguno")
     if d.get("subs"):
         try:
             habl = cta.hablados(d["subs"]["path"], d.get("sb") or [])

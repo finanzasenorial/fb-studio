@@ -2,7 +2,7 @@
 # Instala las herramientas de FB Studio con copia guardada (caché) y fuentes de respaldo.
 # Nunca depende de un solo sitio: primero la copia, luego varias fuentes. Escribe en el log de dónde salió cada una.
 set -u
-sudo mkdir -p /opt/ff /opt/deno /opt/aptc /opt/ruedas && sudo chown -R "$(id -u)":"$(id -g)" /opt/ff /opt/deno /opt/aptc /opt/ruedas
+sudo mkdir -p /opt/ff /opt/deno /opt/aptc /opt/ruedas /opt/whisper && sudo chown -R "$(id -u)":"$(id -g)" /opt/ff /opt/deno /opt/aptc /opt/ruedas /opt/whisper
 falla=0
 
 # ---------- ffmpeg ----------
@@ -55,6 +55,9 @@ pip install -q --no-index --find-links /opt/ruedas -r requirements.lock || pip i
 if pip download -q -d /opt/ruedas --no-deps "yt-dlp[default]" >/dev/null 2>&1 && pip install -q -U --no-deps "yt-dlp"; then echo "yt-dlp: al día ($(yt-dlp --version))"
 else pip install -q --no-index --find-links /opt/ruedas yt-dlp && echo "yt-dlp: copia guardada ($(yt-dlp --version))" || { echo "::error::yt-dlp"; falla=1; }
 fi
+# transcript propio (cuando YouTube no da subtítulos): el modelo se baja una vez y queda en la copia guardada
+python -c "from faster_whisper import WhisperModel; WhisperModel('base', device='cpu', compute_type='int8', download_root='/opt/whisper')" >/dev/null 2>&1 \
+  && echo "whisper: listo" || echo "::warning::whisper no quedó listo (sin transcript propio de respaldo)"
 # limpiar ruedas viejas de yt-dlp (deja las 2 más nuevas)
 ls -t /opt/ruedas/yt_dlp-*.whl 2>/dev/null | tail -n +3 | xargs -r rm -f
 exit $falla

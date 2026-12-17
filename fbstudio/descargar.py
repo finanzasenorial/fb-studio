@@ -67,6 +67,24 @@ def descargar(vid: str, cookies=None, timeout=1800):
         except Exception:
             thumb = None
     subs = pick_subs(carpeta)
+    if not subs:   # YouTube a veces niega los subtítulos («Too Many Requests»): segundo intento solo de subtítulos
+        import time
+        time.sleep(20)
+        sub_cmd = [sys.executable, "-m", "yt_dlp", "--no-playlist", "--no-warnings", "--encoding", "utf-8",
+                   "--extractor-args", "youtube:lang=es", "-o", str(carpeta / "video.%(ext)s"), "--skip-download",
+                   "--write-subs", "--write-auto-subs", "--sub-langs", "es,es-419,es-orig,en,en-orig",
+                   "--sub-format", "json3"]
+        if cookies:
+            sub_cmd += ["--cookies", str(cookies)]
+        if os.environ.get("YT_PROXY"):
+            sub_cmd += ["--proxy", os.environ["YT_PROXY"]]
+        try:
+            subprocess.run(sub_cmd + [url], capture_output=True, timeout=300)
+        except Exception:
+            pass
+        subs = pick_subs(carpeta)
+    if subs:
+        subs["origen"] = "youtube"
     return {"carpeta": carpeta, "video": video, "miniatura": thumb, "subs": subs, "sb": sb,
             "titulo": info.get("title") or "", "dur_original": info.get("duration") or 0,
             "canal": info.get("uploader") or ""}
