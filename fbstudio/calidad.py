@@ -27,7 +27,30 @@ def _nitidez(g):
     return float(lap.var())
 
 
-def revisar(original, reel, t0: float) -> list:
+def _pares(t0, d_orig, d_reel, segs):
+    """Momentos (original, reel) que muestran EL MISMO cuadro. Los cortes de CTA recorren el reel respecto
+    al original: comparar a la misma fracción mezclaba escenas distintas y daba «borroso» por error."""
+    pares = []
+    if segs:
+        normales, pos = [], 0.0
+        for s in segs:
+            if s[0] == "n":
+                normales.append((s[1], s[2], pos))
+            pos += s[2] - s[1]
+        total = sum(b - a for a, b, _ in normales)
+        if total > 0:
+            for i in range(MUESTRAS):
+                x = (i + 0.5) / MUESTRAS * total
+                for a, b, r0 in normales:
+                    if x <= b - a:
+                        pares.append((a + x, r0 + x))
+                        break
+                    x -= b - a
+            return pares
+    return [(t0 + (i + 0.5) / MUESTRAS * (d_orig - t0), (i + 0.5) / MUESTRAS * d_reel) for i in range(MUESTRAS)]
+
+
+def revisar(original, reel, t0: float, segs=None) -> list:
     problemas = []
     d_orig, d_reel = duracion(original), duracion(reel)
     if d_reel < 20 or d_reel < 0.5 * max(1.0, d_orig - t0):
@@ -36,10 +59,9 @@ def revisar(original, reel, t0: float) -> list:
         problemas.append("se perdió el audio")
     caja = f"{S}:{BOX_H}:0:{BAND}"        # zona del video dentro de la plantilla 1:1
     nit_o, nit_r, negros = [], [], 0
-    for i in range(MUESTRAS):
-        f = (i + 0.5) / MUESTRAS
-        a = _cuadro(original, t0 + f * (d_orig - t0))
-        b = _cuadro(reel, f * d_reel, caja)
+    for t_o, t_r in _pares(t0, d_orig, d_reel, segs):
+        a = _cuadro(original, t_o)
+        b = _cuadro(reel, min(t_r, max(0.0, d_reel - 0.1)), caja)
         if a is None or b is None:
             continue
         if b.mean() < 10 and a.mean() >= 10:

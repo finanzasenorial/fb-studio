@@ -74,7 +74,7 @@ def procesar(d: dict, cfg_pagina: dict, log=print):
     reel = carpeta / "reel.mp4"
     editar.armar(video, png, reel, segs, zona, difuminar=difum)
     # control de calidad: si sale mal, se rehace sin la limpieza de letreros (lo único que puede dañar la imagen)
-    problemas = calidad.revisar(video, reel, t0)
+    problemas = calidad.revisar(video, reel, t0, segs)
     if problemas and (zona or vis or difum):
         log(f"calidad: {'; '.join(problemas)} → se rehace sin quitar letreros en pantalla")
         informe["calidad_1"] = problemas
@@ -83,7 +83,7 @@ def procesar(d: dict, cfg_pagina: dict, log=print):
         informe["zona_limpiada"] = None
         informe["cta_difuminados"] = []
         editar.armar(video, png, reel, segs, None)
-        problemas = calidad.revisar(video, reel, t0)
+        problemas = calidad.revisar(video, reel, t0, segs)
     informe["calidad"] = problemas or "ok"
     if problemas:
         raise ErrorCalidad("; ".join(problemas))
