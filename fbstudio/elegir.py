@@ -249,6 +249,9 @@ def siguiente(pagina: dict, cookies=None, excluir=()):
     pid = pagina["id"]
     est = leer_json(ESTADO / pid / "rotacion.json", {"siguiente_canal": 0})
     ya = usados(pid)
+    # un video que ya falló el control de calidad (borroso, etc.) volvería a fallar: no se reintenta
+    malos = {k for k, x in leer_json(ESTADO / pid / "fallidos.json", {}).items()
+             if str(x.get("error", "")).startswith("calidad:")}
     n = len(canales)
     i0 = est.get("siguiente_canal", 0) % n
     # REGLA DEL USUARIO (21/12): prioridad MEDIA a los canales que mejor funcionan, sin repetir seguido.
@@ -268,7 +271,7 @@ def siguiente(pagina: dict, cookies=None, excluir=()):
         if prohibido(pid, c["nombre"], c.get("url")):
             continue
         for v in c.get("videos", []):
-            if v["id"] in ya or v["id"] in excluir:
+            if v["id"] in ya or v["id"] in excluir or v["id"] in malos:
                 continue
             if v.get("dur") is not None and v["dur"] > MAX_SEG:
                 continue
