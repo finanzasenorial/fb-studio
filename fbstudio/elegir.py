@@ -34,10 +34,17 @@ def leer_canales(pagina: dict):
     r.raise_for_status()
     wb = openpyxl.load_workbook(io.BytesIO(r.content))
     ws = wb[pagina.get("pestana", "Hoja 1")]
-    canales, vistos = [], set()
+    canales, vistos, rojos = [], set(), []
     for row in ws.iter_rows():
         for c in row:
             v = c.value if isinstance(c.value, str) else ""
+            if v.strip() and es_rojo(c):
+                # REGLA DEL USUARIO: canal con fondo rojo = PROHIBIDO, jamás se descarga ni se publica
+                link = (YT.search(c.hyperlink.target).group(0) if c.hyperlink and c.hyperlink.target
+                        and YT.search(c.hyperlink.target) else YT.search(v).group(0) if YT.search(v) else "")
+                mm = re.search(r',\s*"([^"]*)"\s*\)\s*$', v)
+                rojos.append({"nombre": (mm.group(1) if mm else v).strip(), "url": link.rstrip("/")})
+                continue
             link, nombre = None, None
             if c.hyperlink and c.hyperlink.target and YT.search(c.hyperlink.target):
                 link, nombre = YT.search(c.hyperlink.target).group(0), v
@@ -59,7 +66,64 @@ def leer_canales(pagina: dict):
                 continue
             vistos.add(link.lower())
             canales.append({"nombre": (nombre or link.split("/")[-1]).strip(), "url": link + "/videos"})
-    return canales
+    guardar_prohibidos(pagina["id"], rojos)
+    return [c for c in canales if not prohibido(pagina["id"], c["nombre"], c["url"])]
+
+
+# ---------------- canales prohibidos (fondo rojo en la hoja) ----------------
+def es_rojo(celda):
+    try:
+        f = celda.fill
+        if not f or not f.fill_type:
+            return False
+        rgb = f.fgColor.rgb if isinstance(f.fgColor.rgb, str) else ""
+        r, g, b = int(rgb[-6:-4], 16), int(rgb[-4:-2], 16), int(rgb[-2:], 16)
+        return r >= 0xB0 and g <= 0x70 and b <= 0x70
+    except Exception:
+        return False
+
+
+def _clave(t):
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(t or "")).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "", t)
+
+
+def _url_clave(u):
+    return re.sub(r"/(videos|featured|shorts|streams)$", "", urllib.parse.unquote(str(u or "")).rstrip("/").lower())
+
+
+def guardar_prohibidos(pid, rojos):
+    """Une los canales en rojo de la hoja a la lista permanente (una vez en rojo, prohibido para siempre)."""
+    p = ESTADO / pid / "prohibidos.json"
+    d = leer_json(p, {})
+    nuevo = False
+    for x in rojos:
+        k = _clave(x["nombre"]) or _url_clave(x["url"])
+        if k and k not in d:
+            d[k] = {"nombre": x["nombre"], "url": x["url"], "desde": hoy_str()}
+            nuevo = True
+        elif k and x["url"] and not d[k].get("url"):
+            d[k]["url"] = x["url"]
+            nuevo = True
+    if nuevo:
+        escribir_json(p, d)
+    return d
+
+
+def prohibido(pid, nombre="", url=""):
+    d = leer_json(ESTADO / pid / "prohibidos.json", {})
+    k, u = _clave(nombre), _url_clave(url)
+    return any((k and (k == kk or k == _clave(x.get("nombre")))) or (u and u == _url_clave(x.get("url")))
+               for kk, x in d.items())
+
+
+def revisar_rojos(pagina):
+    """Vuelve a leer la hoja para ver si hay canales nuevos en rojo (antes de preparar y antes de publicar)."""
+    try:
+        leer_canales(pagina)
+    except Exception as e:
+        print(f"  ! no se pudo releer la hoja para revisar canales en rojo: {e}", flush=True)
 
 
 def videos_de_canal(url: str, cookies=None):
@@ -123,13 +187,57 @@ def marcar_usado(pagina_id: str, vid: str, estado: str, extra=None):
     escribir_json(p, d)
 
 
+# ---------------- prioridad media por rendimiento ----------------
+CADA_DIAS = 14          # cada cuánto se recalcula (solo, en GitHub, sin IA)
+SEPARACION = 6          # un canal no se repite hasta que pasen al menos 6 videos de otros canales
+MIN_MEDIDOS = 3         # con menos reels medidos, el canal va con peso normal (se sigue probando)
+
+
+def pesos(pid, forzar=False):
+    """Peso de cada canal: 3 = el mejor 25 %, 2 = el siguiente 25 %, 1 = los demás y los nuevos.
+    Se calcula con los puntos promedio de sus reels (analisis.json) y se guarda; se rehace cada 14 días."""
+    from datetime import date, timedelta
+    p = ESTADO / pid / "pesos.json"
+    d = leer_json(p, {})
+    if not forzar and d.get("fecha") and date.fromisoformat(d["fecha"]) + timedelta(days=CADA_DIAS) > date.fromisoformat(hoy_str()):
+        return d
+    g = (leer_json(ESTADO / pid / "analisis.json", {}).get("por_canal")) or {}
+    medidos = sorted(((c, v["prom_puntos"]) for c, v in g.items() if v.get("n", 0) >= MIN_MEDIDOS and not prohibido(pid, c)),
+                     key=lambda x: -x[1])
+    n = len(medidos)
+    w = {}
+    for k, (c, _) in enumerate(medidos):
+        w[c] = 3 if k < max(1, round(n * 0.25)) else 2 if k < max(2, round(n * 0.5)) else 1
+    d = {"fecha": hoy_str(), "proxima": (date.fromisoformat(hoy_str()) + timedelta(days=CADA_DIAS)).isoformat(),
+         "pesos": w, "detalle": {c: round(v, 1) for c, v in medidos},
+         "regla": "3 = mejor 25 %, 2 = siguiente 25 %, 1 = resto y canales nuevos; separación mínima de 6 videos"}
+    escribir_json(p, d)
+    print(f"  prioridad de canales recalculada ({n} con datos)", flush=True)
+    return d
+
+
+def _peso(w, canal):
+    return w.get(canal, 1)
+
+
 def avanzar_turno(pagina: dict, canal: str):
     """Pasa el turno al canal que sigue del que se acaba de publicar. Si un canal falla, conserva su turno."""
-    canales = leer_json(ESTADO / pagina["id"] / "catalogo.json", {}).get("canales") or []
+    pid = pagina["id"]
+    canales = leer_json(ESTADO / pid / "catalogo.json", {}).get("canales") or []
     nombres = [c["nombre"] for c in canales]
-    if canal in nombres:
-        escribir_json(ESTADO / pagina["id"] / "rotacion.json",
-                      {"siguiente_canal": (nombres.index(canal) + 1) % len(nombres)})
+    if canal not in nombres:
+        return
+    w = pesos(pid)["pesos"]
+    rot = leer_json(ESTADO / pid / "rotacion.json", {})
+    cred = rot.get("credito") or {}
+    total = sum(_peso(w, c) for c in nombres)
+    for c in nombres:                                   # reparto ponderado parejo (suave)
+        cred[c] = cred.get(c, 0) + _peso(w, c)
+    cred[canal] = cred.get(canal, 0) - total
+    ult = ([canal] + (rot.get("ultimos") or []))[:SEPARACION]
+    escribir_json(ESTADO / pid / "rotacion.json",
+                  {"credito": {c: round(cred[c], 3) for c in nombres}, "ultimos": ult,
+                   "siguiente_canal": (nombres.index(canal) + 1) % len(nombres)})
 
 
 def siguiente(pagina: dict, cookies=None, excluir=()):
@@ -138,16 +246,27 @@ def siguiente(pagina: dict, cookies=None, excluir=()):
     canales = cat["canales"]
     if not canales:
         return None
-    est_p = ESTADO / pagina["id"] / "rotacion.json"
-    est = leer_json(est_p, {"siguiente_canal": 0})
-    ya = usados(pagina["id"])
+    pid = pagina["id"]
+    est = leer_json(ESTADO / pid / "rotacion.json", {"siguiente_canal": 0})
+    ya = usados(pid)
     n = len(canales)
     i0 = est.get("siguiente_canal", 0) % n
-    # REGLA DEL USUARIO: rotación estricta, un canal y luego el siguiente (nunca dos seguidos del mismo
-    # si hay otros con videos). El desempeño por canal solo se reporta; no cambia el orden.
-    orden = [(i0 + k) % n for k in range(n)]
+    # REGLA DEL USUARIO (21/12): prioridad MEDIA a los canales que mejor funcionan, sin repetir seguido.
+    # Reparto ponderado suave (peso 1-3) + un canal no vuelve hasta pasar SEPARACION videos de otros.
+    # Los canales en rojo de la hoja están PROHIBIDOS siempre.
+    w = pesos(pid)["pesos"]
+    cred = est.get("credito") or {}
+    ult = est.get("ultimos") or []
+    sep = min(SEPARACION, max(1, n - 1))
+    puntaje = lambda i: cred.get(canales[i]["nombre"], 0) + _peso(w, canales[i]["nombre"])
+    base = [(i0 + k) % n for k in range(n)]                       # en empate: orden de la hoja
+    orden = sorted(base, key=lambda i: -puntaje(i))
+    orden = [i for i in orden if canales[i]["nombre"] not in ult[:sep]] + \
+            [i for i in orden if canales[i]["nombre"] in ult[:sep]]   # los recientes solo si no hay otro
     for i in orden:
         c = canales[i]
+        if prohibido(pid, c["nombre"], c.get("url")):
+            continue
         for v in c.get("videos", []):
             if v["id"] in ya or v["id"] in excluir:
                 continue

@@ -79,17 +79,44 @@ def test_nunca_se_omite():
     assert plan["slots"][2]["hora"][11:16] == "23:59"
 
 
-def test_rotacion_estricta(tmp_path, monkeypatch):
+def _sim(tmp_path, monkeypatch, nombres, analisis, n, prohibidos=None):
+    import json
     from fbstudio import elegir
     monkeypatch.setattr(elegir, "ESTADO", tmp_path)
-    cat = {"canales": [{"nombre": n, "videos": [{"id": f"{n}{i}", "dur": 600} for i in range(5)]} for n in "ABC"]}
+    cat = {"canales": [{"nombre": x, "url": f"https://www.youtube.com/@{x}/videos",
+                        "videos": [{"id": f"{x}{i}", "dur": 600} for i in range(60)]} for x in nombres]}
     monkeypatch.setattr(elegir, "catalogo", lambda pg, c=None: cat)
     (tmp_path / "p").mkdir()
-    (tmp_path / "p" / "catalogo.json").write_text(__import__("json").dumps(cat))
+    (tmp_path / "p" / "catalogo.json").write_text(json.dumps(cat))
+    (tmp_path / "p" / "analisis.json").write_text(json.dumps({"por_canal": analisis}))
+    if prohibidos:
+        (tmp_path / "p" / "prohibidos.json").write_text(json.dumps(prohibidos))
     vistos = []
-    for _ in range(6):
+    for _ in range(n):
         v = elegir.siguiente({"id": "p"})
         elegir.marcar_usado("p", v["id"], "publicado")
         elegir.avanzar_turno({"id": "p"}, v["canal"])
         vistos.append(v["canal"])
-    assert vistos == list("ABCABC")
+    return vistos
+
+
+def test_sin_datos_rota_parejo(tmp_path, monkeypatch):
+    assert _sim(tmp_path, monkeypatch, list("ABC"), {}, 6) == list("ABCABC")
+
+
+def test_prioridad_media_sin_repetir_seguido(tmp_path, monkeypatch):
+    nombres = [f"C{i:02}" for i in range(20)]
+    analisis = {c: {"n": 5, "prom_puntos": 1000 - 40 * i} for i, c in enumerate(nombres)}   # C00 el mejor
+    v = _sim(tmp_path, monkeypatch, nombres, analisis, 120)
+    for k in range(len(v)):                       # nunca el mismo canal dentro de 6 videos
+        assert v[k] not in v[max(0, k - 6):k]
+    cuenta = {c: v.count(c) for c in nombres}
+    assert cuenta["C00"] > cuenta["C19"]          # el mejor sale más…
+    assert cuenta["C00"] <= 3 * cuenta["C19"] + 1  # …pero solo prioridad media (máx 3 a 1)
+    assert all(cuenta[c] > 0 for c in nombres)    # todos siguen saliendo
+
+
+def test_canal_en_rojo_nunca_sale(tmp_path, monkeypatch):
+    v = _sim(tmp_path, monkeypatch, list("ABCD"), {"B": {"n": 9, "prom_puntos": 9999}}, 40,
+             prohibidos={"b": {"nombre": "B", "url": ""}})
+    assert "B" not in v

@@ -304,6 +304,8 @@ def preparar(pg, cookies):
             abrir_tunel()
         cookies = cookies_nuevas(cookies)   # cookies recién sacadas antes de cada descarga
     for intento in range(INTENTOS):
+        if not excluir:
+            elegir.revisar_rojos(pg)
         v = elegir.siguiente(pg, cookies, excluir)
         if not v:
             raise RuntimeError("No quedan videos válidos en los canales de la hoja")
@@ -344,6 +346,11 @@ def preparar(pg, cookies):
 
 def publicar_todo(pg, tok, r, slot):
     pid = pg["id"]
+    elegir.revisar_rojos(pg)
+    if elegir.prohibido(pid, r["video"].get("canal"), ""):
+        # REGLA DEL USUARIO: un canal en rojo jamás se publica, aunque el video ya estuviera listo
+        elegir.marcar_usado(pid, r["video"]["id"], "prohibido")
+        raise RuntimeError(f"El canal «{r['video'].get('canal')}» está en rojo en la hoja: no se publica")
     titulo = r["informe"]["titulo"]
     res = {"hora": slot["hora"], "video": r["video"]["id"], "titulo": titulo, "canal": r["video"].get("canal"),
            "titulo_yt": r["video"].get("titulo"), "dur_original": r["video"].get("dur"),
