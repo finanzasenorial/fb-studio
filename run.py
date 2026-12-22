@@ -313,8 +313,20 @@ def preparar(pg, cookies):
         log(f"[{pid}] video {v['id']} ({v['canal']})")
         estado.actividad(pid, "descarga", "Descarga iniciada", pg.get("meta", 10))
         t_desc = time.time()
+        if intento:   # video de reemplazo: las cookies ya se usaron en la descarga anterior
+            with RED:
+                cookies = cookies_nuevas(cookies)
         try:
-            d = descargar(v["id"], cookies)
+            try:
+                d = descargar(v["id"], cookies)
+            except ErrorDescarga as e1:
+                if not es_bloqueo(str(e1)):
+                    raise
+                log(f"[{pid}] YouTube pidió iniciar sesión; se sacan cookies nuevas y se reintenta")
+                time.sleep(30)
+                with RED:
+                    cookies = cookies_nuevas(cookies)
+                d = descargar(v["id"], cookies)
         except ErrorDescarga as e:
             ficha(pid, {"video": v, "resultado": "descarga fallida", "error": str(e)[:300]})
             ultimo = str(e)
