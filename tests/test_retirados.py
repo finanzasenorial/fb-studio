@@ -49,3 +49,10 @@ def test_titulo_extranjero():
     assert titulo_extranjero("Новости дня")
     assert not titulo_extranjero("⏱️ 20 MINUTOS con Trump y Sheinbaum: ¿qué se LLEVÓ México? 🇲🇽")
     assert not titulo_extranjero("La Niña y el pingüino ¡Increíble!")
+
+
+def test_cuenta_regresiva():
+    from fbstudio.elegir import cuenta_regresiva
+    assert cuenta_regresiva("MEXÍCO HOY") == "M-As9fiuYI0"
+    assert cuenta_regresiva("México Hoy ") == "M-As9fiuYI0"
+    assert cuenta_regresiva("México al Frente") is None

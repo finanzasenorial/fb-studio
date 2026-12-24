@@ -126,10 +126,30 @@ def revisar_rojos(pagina):
         print(f"  ! no se pudo releer la hoja para revisar canales en rojo: {e}", flush=True)
 
 
-def videos_de_canal(url: str, cookies=None):
+# REGLA DEL USUARIO (23/12): canales en «cuenta regresiva». De estos se lee la lista COMPLETA del canal
+# (no solo los 60 más nuevos) y solo se usan los videos desde el indicado hacia los más viejos, uno por uno
+# hasta el primero que subió el canal. Lo más nuevo (que ya no es en español) se ignora.
+CUENTA_REGRESIVA = {
+    "MEXICO HOY": "M-As9fiuYI0",   # «Agricultores salen de EE.UU. cuando Trump creía llegar intocable a las urnas»
+}
+
+
+def _clave(nombre: str) -> str:
+    import unicodedata
+    t = unicodedata.normalize("NFKD", nombre or "")
+    return " ".join("".join(ch for ch in t if not unicodedata.combining(ch)).upper().split())
+
+
+def cuenta_regresiva(nombre: str):
+    return CUENTA_REGRESIVA.get(_clave(nombre))
+
+
+def videos_de_canal(url: str, cookies=None, todos=False):
     """IDs y duración de los videos del canal, del más nuevo al más viejo."""
-    cmd = [sys.executable, "-m", "yt_dlp", "--flat-playlist", "-J", "--no-warnings", "--playlist-end", "60",
+    cmd = [sys.executable, "-m", "yt_dlp", "--flat-playlist", "-J", "--no-warnings",
            "--extractor-args", "youtube:lang=es"]
+    if not todos:
+        cmd += ["--playlist-end", "60"]
     if cookies:
         cmd += ["--cookies", str(cookies)]
     if os.environ.get("YT_PROXY"):
@@ -156,7 +176,15 @@ def catalogo(pagina: dict, cookies=None, forzar=False):
     canales = leer_canales(pagina)
     print(f"  canales en la hoja: {len(canales)}", flush=True)
     for c in canales:
-        c["videos"] = videos_de_canal(c["url"], cookies)
+        desde = cuenta_regresiva(c["nombre"])
+        if desde:
+            vids = videos_de_canal(c["url"], cookies, todos=True)
+            ids = [v["id"] for v in vids]
+            # si no aparece el video de arranque, no se usa el canal ese día (nunca lo más nuevo por error)
+            c["videos"] = vids[ids.index(desde):] if desde in ids else []
+            c["cuenta_regresiva"] = desde
+        else:
+            c["videos"] = videos_de_canal(c["url"], cookies)
         print(f"  {c['nombre']}: {len(c['videos'])} videos", flush=True)
     cat = {"fecha": hoy_str(), "canales": canales}
     if not any(c["videos"] for c in canales):
