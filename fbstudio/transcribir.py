@@ -31,3 +31,35 @@ def transcribir(video: Path, salida: Path, idioma="es", log=print):
     salida.write_text(json.dumps({"events": eventos}, ensure_ascii=False), encoding="utf-8")
     log(f"transcript propio: {len(eventos)} frases ({MODELO})")
     return salida
+
+
+def idioma(video: Path, dur: float, log=print):
+    """Idioma hablado del video. Whisper escucha 3 tramos de 30 s (al 20, 50 y 80 %) y vota.
+    Devuelve (código, confianza) del idioma más votado, p. ej. ("es", 0.97)."""
+    from faster_whisper import WhisperModel
+    import numpy as np
+    from .util import correr, ffmpeg
+    m = WhisperModel(MODELO, device="cpu", compute_type="int8",
+                     download_root=os.environ.get("FBS_WHISPER_DIR") or None)
+    votos = {}
+    for f in (0.2, 0.5, 0.8):
+        ini = max(0.0, dur * f - 15)
+        r = correr([ffmpeg(), "-v", "error", "-ss", f"{ini:.1f}", "-t", "30", "-i", str(video),
+                    "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"], binario=True, timeout=300)
+        audio = np.frombuffer(r.stdout, dtype=np.float32)
+        if audio.size < 16000:
+            continue
+        _, info = m.transcribe(audio, beam_size=1)
+        votos.setdefault(info.language, []).append(info.language_probability)
+    if not votos:
+        return None, 0.0
+    lang = max(votos, key=lambda k: (len(votos[k]), sum(votos[k])))
+    prob = sum(votos[lang]) / len(votos[lang])
+    log(f"idioma: {lang} ({prob:.0%}; votos {dict((k, len(v)) for k, v in votos.items())})")
+    return lang, prob
+
+
+def palabras(subs: Path) -> int:
+    """Cuántas palabras tiene un archivo de subtítulos json3 (de YouTube o propio)."""
+    d = json.loads(Path(subs).read_text(encoding="utf-8"))
+    return sum(len("".join(x.get("utf8", "") for x in e.get("segs") or []).split()) for e in d.get("events") or [])

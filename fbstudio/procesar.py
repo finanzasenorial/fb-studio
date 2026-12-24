@@ -25,6 +25,17 @@ def procesar(d: dict, cfg_pagina: dict, log=print):
     informe["intro"] = {"seg": round(t0, 1), "motivo": motivo, "sponsorblock": round(max(0.0, sb_cut), 1)}
     log(f"intro: {t0:.1f}s ({motivo}); sponsorblock quitó {max(0.0, sb_cut):.1f}s")
 
+    # REGLA DEL USUARIO (23/12): solo videos en español. Si se habla otro idioma, se descarta y se elige otro.
+    try:
+        from .transcribir import idioma
+        lang, prob = idioma(video, dur, log=log)
+        informe["idioma"] = {"codigo": lang, "confianza": round(prob, 2)}
+    except Exception as e:
+        lang, prob = None, 0.0
+        log(f"no se pudo revisar el idioma: {e}")
+    if lang and lang != "es" and prob >= 0.5:
+        raise ErrorCalidad(f"el video no está en español (se habla «{lang}», {prob:.0%})")
+
     # CTA hablados
     habl = []
     if not d.get("subs"):
@@ -36,6 +47,15 @@ def procesar(d: dict, cfg_pagina: dict, log=print):
         except Exception as e:
             log(f"no se pudo sacar el transcript propio: {e}")
     informe["transcript"] = (d.get("subs") or {}).get("origen", "ninguno")
+    if d.get("subs"):
+        # sin narración (solo música): tampoco es un video en español
+        try:
+            from .transcribir import palabras
+            n_pal = palabras(d["subs"]["path"])
+        except Exception:
+            n_pal = None
+        if n_pal is not None and dur > 60 and n_pal < max(20, dur / 10):
+            raise ErrorCalidad(f"el video casi no tiene narración ({n_pal} palabras en {dur/60:.1f} min)")
     if d.get("subs"):
         try:
             habl = cta.hablados(d["subs"]["path"], d.get("sb") or [])

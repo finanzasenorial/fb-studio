@@ -41,3 +41,11 @@ def test_avisa_una_vez(tmp_path, monkeypatch):
     run.revisar_retirados({"id": "p"}, {"token": "t"})
     assert len(fallas) == 1 and "quitó" in fallas[0]
     assert run.leer_json(tmp_path / "p" / "publicaciones.json")[0]["retirado"]["estado"] == "eliminado"
+
+
+def test_titulo_extranjero():
+    from fbstudio.elegir import titulo_extranjero
+    assert titulo_extranjero("MÙA HOA GẠO ĐỎ RỰC TRỜI")
+    assert titulo_extranjero("Новости дня")
+    assert not titulo_extranjero("⏱️ 20 MINUTOS con Trump y Sheinbaum: ¿qué se LLEVÓ México? 🇲🇽")
+    assert not titulo_extranjero("La Niña y el pingüino ¡Increíble!")

@@ -240,6 +240,13 @@ def avanzar_turno(pagina: dict, canal: str):
                    "siguiente_canal": (nombres.index(canal) + 1) % len(nombres)})
 
 
+def titulo_extranjero(t: str) -> bool:
+    """REGLA DEL USUARIO (23/12): solo videos en español. Un título con letras fuera del alfabeto
+    español (vietnamita, ruso, árabe, japonés…) delata un video en otro idioma: se salta sin descargarlo.
+    Los emojis y símbolos no cuentan; solo las letras."""
+    return any(ch.isalpha() and ord(ch) > 0xFF for ch in t or "")
+
+
 def siguiente(pagina: dict, cookies=None, excluir=()):
     """Devuelve {'id','canal','dur'} o None si no queda ninguno válido."""
     cat = catalogo(pagina, cookies)
@@ -274,6 +281,8 @@ def siguiente(pagina: dict, cookies=None, excluir=()):
             if v["id"] in ya or v["id"] in excluir or v["id"] in malos:
                 continue
             if v.get("dur") is not None and v["dur"] > MAX_SEG:
+                continue
+            if titulo_extranjero(v.get("titulo", "")):
                 continue
             # el turno NO avanza aquí: solo cuando el video se publica (avanzar_turno)
             return {"id": v["id"], "canal": c["nombre"], "dur": v.get("dur"), "titulo": v.get("titulo", "")}
